@@ -1,202 +1,150 @@
-# CourtHub — SaaS for food courts and fast-food restaurants
-
-A multi-tenant web app. Two kinds of business (tenants) subscribe to one platform:
-
-- **Food courts** — customers order from any stall in one cart and pay once; each stall gets its own kitchen screen.
-- **Standalone fast-food restaurants** — the same engine with "kitchen stations" (e.g. Grill, Drinks) instead
-  of stalls, sold **white-label**: the owner's logo, colours and their own web address, with no CourtHub branding.
-
-A TV shows pickup numbers; the business owner manages menus, staff, payments and sales; the platform owner
-manages subscriptions.
-
-## Run it
-
-Requires Node.js 22.13 or newer (uses the built-in `node:sqlite`, so there is no native build step).
+# CourtHub on React + Express + Spring Boot + PostgreSQL
 
 ```
-npm install
-npm run dev        # http://localhost:3000, restarts on code changes
-npm test           # API tests against an in-memory database
-npm run seed       # wipe the database and recreate demo data
+Browser ──► frontend/ (React, Vite)
+              │  /api
+              ▼
+            bff/ (Node.js + Express gateway, port 4000)
+              │  session cookie → Bearer token, rate limits, CSRF check, security headers, + X-Internal-Key
+              ▼
+            backend/ (Spring Boot 3, Java 21, port 8080, local only)
+              │  business rules, live updates (SSE), scheduled jobs, Flyway migrations
+              ▼
+            PostgreSQL
 ```
 
-On start, any missing demo business is added: two food courts and one white-label restaurant, with past orders.
+The original all-in-one Node prototype was removed from the repository; it is kept in history under the git tag
+`prototype-final` (`git checkout prototype-final` to look at it).
 
-### Demo sign-ins (password for all: `demo1234`, set in `server/seed.js`)
+## Build status
 
-| Role | Email | Lands on |
+| Phase | Scope | Status |
 |---|---|---|
-| Platform admin (you, the SaaS owner) | platform@courthub.test | Tenants, plans, revenue |
-| Food court admin — Metro Mall (Pro plan) | admin@metromall.test | Dashboard, stalls, menu, orders, staff, settings |
-| Stall staff — Burger Barn | burgerbarn@metromall.test | Burger Barn kitchen screen only |
-| Food court admin — Tech Park (Basic plan) | admin@techpark.test | Same as above, for Tech Park |
-| Restaurant owner — Sindu's (Solo Restaurant plan, white-label) | owner@sindus.test | Same, with "Kitchen stations" and Branding |
+| 1 | Foundation, sign-in, customer ordering, cart, test payments, live order tracking, kitchen screen, pickup board, branded sites | Done |
+| 2 | Owner admin (dashboard with setup checklist, stalls, menu, orders, staff, branding, settings), platform admin, self-service sign-up with free trial | Done |
+| 3 | Razorpay payments, webhooks and refunds; SMS/WhatsApp alerts (Twilio); email (Resend: invitations, password reset, email confirmation, billing); subscription billing with trial, grace period and reminders | Done |
+| — | Menu in Telugu, Tamil, Hindi and Kannada (owner translations, phonetic typing, customer page in all five languages) | Done |
+| — | Counter billing: Staff → Counter (and a Cashier role) for walk-in sales paid by cash, UPI or card, change, UPI QR for the exact amount, 80 mm receipts, phone orders paid at the counter, daily closing report | Done |
+| — | Item photos: upload on the Menu tab (resized in the browser to 640×480), shown on the Counter and the customer page; dish icons when there is no photo | Done |
+| — | Classic counter mode: item numbers (stall 1 → 101…, editable on the Menu tab), small numbered tiles, keypad with qty × number, keyboard entry; Pictures mode kept for touch screens | Done |
+| — | Counter terminal redesign (stall list, numbered item grid, bill with keypad, separate pay step: F9 pay, F1–F3 method, Enter confirm) and kiosk mode at /staff/kiosk (full screen, no menus, screen kept awake, clock, offline warning) | Done |
+| — | Self-order kiosk for customers at /kiosk/<slug>: welcome screen, 5 languages, picture menu, review, token number; orders held from kitchens until paid at the Counter, expire after 30 min unpaid; resets when left alone; optional token slip; launched from Settings (signs the device out) | Done |
+| — | Item edit form (number, name, description, price, veg, available; all-or-nothing save) and custom item number series per stall (Stalls tab → Numbers: e.g. 1001–1099, no overlaps between stalls, optional renumber of the stall's items, back to the default hundred) | Done |
+| — | Table service (on by default for restaurants, switch on the Tables tab): tables by area with printable A4 QR stickers; Waiter role; live Floor screen (free / seated / in the kitchen / food ready / served, timers, guest calls); rounds sent to the kitchen screens as tickets with table and round; guest QR page /t/<code> in 5 languages (order, see the bill, call waiter, ask for bill) with staff confirmation of guest orders; void lines, served, move and merge tables, discount (owner/cashier), printed bill, settle in one or split payments; closing report counts each payment part | Done |
+| — | Table bookings: staff take bookings (Bookings tab: day list and by-table timeline, clash checks per table, confirm / no-show / cancel / restore); arrivals shown on the Floor and seated in one tap (opens the table's bill); online booking page /book/<business> in 5 languages with opening hours, table time, notice and party-size limits, smallest free table assigned, optional staff confirmation; guest link /r/<code> to see or cancel; SMS/WhatsApp confirmation, cancellation and reminder messages | Done |
+| — | GST-ready bills: Simple tax or GST mode with GSTIN (checked) and registered name on a TAX INVOICE; a GST rate per item (0/5/12/18/28%), CGST + SGST split per rate; prices with or without tax included; service charge on table bills; per-item packaging on parcel and online orders; round-off; tax by rate and charges in the day report. The browser and the server use the same calculation | Done |
+| — | Sizes and add-ons: option groups per item (e.g. Size: must pick one; Extras: up to 3) with priced choices that can be marked sold out; picked on the counter, the Floor, the online order page, the self-order kiosk and the table QR page; priced and checked on the server; shown on kitchen tickets, bills and receipts | Done |
+| — | Cash drawer shifts: open with a float, cash in / cash out with a reason, close by counting notes and coins (or a total); cashiers count blind, owners see what the drawer should hold; over/short and a printable Z-report per shift; shift history on the closing report | Done |
+| — | Counter UPI that confirms itself: a one-time Razorpay QR for the exact amount; the sale reaches the kitchen only once paid (Razorpay webhook, or the counter checking every 3 seconds); cancel to pay another way, or mark paid with the UPI reference; a test QR in development. Needs Razorpay connected, otherwise the business's own UPI QR with staff confirming as before | Done |
+| — | Table bills by UPI QR on the Floor: the bill's UPI part (whole or one share of a split) gets a one-time QR; the bill settles by itself once paid, with its cash/card parts; if the bill changed meanwhile the UPI counts as received and staff settle the rest | Done |
+| — | Menu categories (phase 1): the owner's own sections (Starters, Mains…), separate from kitchen stations. Add, rename with an icon, translate, order by drag or ↑ ↓ keys, order the items inside, move several items at once, and a "sold out today" switch for a whole section (those items cannot be ordered). Delete only when empty. Food court categories belong to one stall. The upgrade (V14) made one category per station, so menus looked the same on day one. The customer page and table QR page show section headings with chips that follow the scroll; the counter rail, kiosk and Floor chips list categories. Kitchens, tickets, reports and item numbers stay per station | Done |
+| — | Menu categories (phase 2): per category, where it shows (ordering page, kiosk, tables, counter) and when it is served (days plus up to 3 time windows, past midnight allowed, in the business's time zone). Outside its hours guests don't see it and can't order it; the counter and Floor show it greyed and can still sell it. A photo or colour for its kiosk button and section heading. Enforced when an order is priced, not only on screen | Done |
+| — | Menu categories (phase 3): an automatic 🔥 Popular section (top sellers of the last 14 days, paid orders, worked out once a day; at least 3 items) shown first on the ordering page, table QR page and kiosk, with an owner on/off switch; a suggested category when adding an item, from dish keywords ("Gulab jamun" → Desserts, "Masala dosa" → Tiffins), confirmed with one tap or offering to create it; and 8 ready-made category templates (tiffins, beverages, desserts, starters, Indo-Chinese, main course, breads, biryani & rice) whose items the owner keeps, prices and adds in one go | Done |
+| — | Plans and add-ons (phase 1): 10 sellable features (table service, kiosk, bookings, self-confirming UPI, sizes and add-ons, cash shifts, menu languages, smart menu, SMS and WhatsApp alerts, own brand and web address), each with a monthly price. Each plan includes some (V17 plan_features); the platform switches any other on for one business, paid (amount, months, payment reference; early renewals add on to the end) or free (until a date, with a reason), and stops it at once. Every API refuses a locked feature (402 FEATURE_LOCKED); owners see what it does, its price and which plans include it, and can ask for it. The platform console shows requests, add-on revenue and each business's features with full history. On upgrade, businesses kept every feature they were already using (legacy grants) | Done |
+| — | Plans and add-ons (phase 2): owners try any add-on free for 14 days (once each; V18 'trial' grants) and pay for it themselves on Billing: 1, 3, 6 or 12 months (a year costs ten) as a one-time Razorpay Checkout payment (orders API; mock test window in development). Paid time bought early starts when the current paid, trial or free time ends. The platform can email a payment link instead (Razorpay payment links, 7 days; also waiting on the owner's Billing page); a paid link or order switches the add-on on once, by Checkout confirmation or the billing webhook (order.paid / payment_link.paid). Paid time keeps working for the grace days (BILLING_GRACE_DAYS) after it ends. Hourly emails: ending within 7 days (trial 3), in grace, switched off; each once per grant. Add-on payments appear in Payment history (billing_invoices.feature, months) | Done |
+| — | Plans and add-ons (phase 3): the platform console has a Plans and add-ons tab. Plans are edited in a side panel (name, price, limits, add-ons included, plan card lines) with a review of the effect before saving: features gained or lost, businesses over a new limit, subscribers keeping the old price. Features a plan stops including stay free for businesses already on it (legacy grants) unless switched off. Add-ons can be renamed, repriced (new purchases only) or taken off sale (hidden from businesses without it; those with it keep and can renew). Usage limits (V19) per plan: stalls, staff accounts, tables, menu items, SMS/WhatsApp a month (empty = no limit; max_stalls 999 = none); the platform can set one business's own limit. Limits stop adding more (402 PLAN_LIMIT), never remove anything; at the message allowance texts stop for the month and owners are emailed once. Plan changes check every limit. Owners see usage meters on Billing. Every edit is in a change log | Done |
+| — | Platform owner security (phase A, V20): demo data refuses to start unless PUBLIC_URL is local, and leftover demo accounts are switched off when it is off. PLATFORM_ADMIN_EMAIL creates the first platform owner once and emails a set-password link (no password in config). Owners and access tab: invite owners by email (24-hour link), switch off (signed out at once), never yourself or the last one; every other owner is emailed. Break-glass: run the server once with --break-glass=email for a 30-minute link printed on the console. Passwords: common and simple ones refused for everyone (local list); platform owners need 12+ characters without their email name or CourtHub, get 30-minute reset links, and are locked 15 minutes after 5 wrong passwords (emailed) | Done |
+| — | Platform owner security (phase B, V21): two-factor sign-in required for platform owners, set up on first sign-in (nothing else works until then). Passkeys (WebAuthn via webauthn4j 0.30.3, user verification required, attestation none) and authenticator apps (TOTP, secret encrypted, each code usable once), plus 10 one-time recovery codes (hashed). A password or reset link alone never gives a platform session: a 5-minute second-step token follows. Wrong codes count toward the 15-minute lockout. Platform sessions last 8 hours at most and end after 30 idle minutes. Every platform change needs two-factor confirmed in the last 15 minutes (a Confirm it's you dialog, then the request is sent again). Owners can manage their methods and reset another owner's; break-glass also removes two-factor. Every change is emailed | Done |
 
-Customers need no account: open `/#/c/metro-mall`. The pickup board is `/#/board/metro-mall`.
+## Run it (development)
 
-**White-label demo:** open <http://sindus.localhost:3000>. Browsers send any `*.localhost` address to this
-computer, so this shows exactly what Sindu's customers would see on their own domain: only the Sindu's
-brand, the ordering page as the home page, and `/#/login` for Sindu's staff only.
+Maven is unpacked in `.tools/` (not committed). Use your own Maven or add it to PATH:
 
-## Screens
-
-| URL | Who | What |
-|---|---|---|
-| `/#/c/<court>` | Customers (QR code / kiosk) | Browse all stalls, one cart, pay, live order tracking |
-| `/#/board/<court>` | TV at the pickup counter | "Preparing" and "Ready" order numbers, live |
-| `/#/staff` (stall staff) | Each stall | Kitchen tickets New → Preparing → Ready → Handed over, sound on new orders, open/close stall |
-| `/#/staff/*` (court admin) | Food court owner | Sales dashboard (per stall, per day, top items), kitchen, stalls, menu & sold-out, orders & cash/refunds, staff accounts, settings, customer & board links |
-| `/#/staff` (platform admin) | SaaS owner | Monthly recurring revenue, onboard food courts with their admin, change plans, suspend/reactivate |
-
-## Architecture
-
-```
-public/            Browser app (plain ES modules, no build step)
-  js/app.js        Router, sign-in, shared event handling
-  js/customer.js   Customer ordering + pickup board
-  js/staff.js      Kitchen, food court admin, platform admin
-server/
-  index.js         Starts the server
-  app.js           Express app: security headers, CSRF guard, routes, error handling
-  db.js            SQLite schema + migrations
-  auth.js          Password hashing (scrypt), JWT session cookie, role checks, login rate limit
-  orders.js        Order placement (server-side pricing, tax, one ticket per stall), status rules
-  events.js        Live updates (Server-Sent Events)
-  checkout.js      Payment flow: start, confirm, webhook, expiry, refunds
-  payments.js      Razorpay gateway + development simulator
-  secrets.js       Encryption for stored payment keys
-  notifications.js SMS/WhatsApp queue with retries (messaging.js: Twilio + test mode)
-  routes/          public · auth · kitchen · admin · platform · webhooks
-test/              End-to-end API tests: orders, alerts, payments, branding
+```powershell
+$env:Path = "D:\Hotel\.tools\apache-maven-3.9.9\bin;$env:Path"
 ```
 
-**Multi-tenancy.** Every tenant-owned row has `tenant_id`, and every staff query is scoped to the signed-in
-user's tenant. Stall staff are further limited to their own stall. Tests check that one food court's
-admin cannot read or change another's data.
+1. **Backend**, with your local PostgreSQL:
+   ```powershell
+   cd D:\Hotel\backend; mvn spring-boot:run "-Dspring-boot.run.profiles=prod,local"
+   ```
+   The `local` profile reads `backend/config/application-local.yml`. That file is git-ignored and holds your database
+   login, demo data and the development stand-ins. `application.yml` itself holds no passwords.
+   Without a profile it starts its own embedded PostgreSQL instead (data in `.data/postgres`).
+2. **Gateway:** `cd D:\Hotel\bff; npm start` → http://localhost:4000 (serves the built React app)
+3. **React during development:** `cd D:\Hotel\frontend; npm run dev` → http://localhost:5173 (hot reload, `/api` goes to the gateway).
+   For the gateway to serve it instead: `npm run build`.
 
-**Orders.** The server prices every order from the database (client prices are ignored), adds tax, and
-splits it into one ticket per stall. The order is "ready" only when every stall's ticket is ready.
-Money is stored in integer minor units (paise/cents).
+Demo sign-ins (password `demo1234`): `platform@courthub.test`, `admin@metromall.test`,
+`burgerbarn@metromall.test`, `admin@techpark.test`, `owner@sindus.test`. Sindu's own address: http://sindus.localhost:4000
 
-**Plans** (placeholder prices, set in the `plans` table). Solo Restaurant (₹2,999/mo, 3 kitchen stations,
-white-label, alerts), Basic (₹3,999/mo, 4 stalls), Pro (₹9,999/mo, 12 stalls, alerts), Enterprise
-(₹27,999/mo, unlimited, alerts, white-label). Limits are enforced
-when adding stalls and when downgrading.
+### Your local settings file
 
-**Online payments (Razorpay).** Each business connects **its own** Razorpay account in the admin
-**Payments** tab, so customer money settles straight to the business; the platform never holds it. Card/UPI
-orders wait as "payment pending" and reach the kitchens only once paid. The server creates a Razorpay order
-for the exact amount, the browser opens Razorpay Checkout, and the server checks Razorpay's signature before
-accepting the payment. A webhook (`/api/webhooks/razorpay/<web-address>`, events `payment.captured` and
-`order.paid`) confirms payments even if the customer closes the page; it checks the signature and the
-amount, and handles duplicates. Unpaid orders expire after 30 minutes (late payments are still honoured).
-Refunds go back through Razorpay. Key secrets are stored encrypted (AES-256-GCM). Cash at the counter
-always works. Until a business connects Razorpay: in development, card/UPI use a simulated payment
-window; in production, that business takes cash only.
+`backend/config/application-local.yml` (git-ignored) currently signs in to PostgreSQL as `postgres`. For anything
+beyond your own machine, create a dedicated login that owns only the `courthub` database and put that in the file
+(or in `DATABASE_USER` / `DATABASE_PASSWORD`) instead of the superuser.
 
-**Self-service sign-up.** Owners start at `/#/signup` (or the "Start free" buttons on the home page):
-choose restaurant or food court, name the business (the web address fills in and is checked live), pick a
-plan, and create their account. They land signed in on a 14-day free trial with a **setup checklist** on
-the dashboard (kitchen stations, menu, logo and colour, Razorpay, staff, a test order), which ticks itself off
-from their data. Sign-up is limited to 5 per hour per IP address, has a hidden spam-trap field, blocks
-reserved web addresses (admin, api, login, ...), and is not available on a business's own branded address.
-The platform admin sees self sign-ups and trial end dates; businesses on trial are not counted in revenue.
+Flyway creates the tables on the backend's first start, and the demo data is added automatically.
 
-**Subscription billing (Razorpay Subscriptions).** Businesses pay their plan fee to the platform's **own**
-Razorpay account (separate from each business's account for customer orders). On the **Billing** tab an owner
-picks a plan and sets up UPI AutoPay or a card mandate in Razorpay Checkout; if they are still on their free
-trial, the first charge is on the day the trial ends. Razorpay then charges monthly and reports through the
-webhook `/api/webhooks/billing` (events: `subscription.authenticated`, `.activated`, `.charged`, `.pending`,
-`.halted`, `.cancelled`, `.completed`). The server checks every signature, records each payment once in the
-owner's payment history, and keeps the status up to date. Owners can change plan (applied in Razorpay at once,
-kitchen-station/stall limits checked) or cancel (no more charges; ordering stays on until the paid period ends).
+## Tests
 
-What happens when money stops: a trial that ends without a subscription, or a subscription whose payments
-Razorpay gives up on ("halted"), gets a **3-day grace period** with a warning on every admin screen; after that
-the business's online ordering **pauses** (customers see the menu and "please order at the counter"). Owners
-can still sign in, manage everything and subscribe, which turns ordering straight back on. A failed payment
-that Razorpay is still retrying only shows a warning. Businesses the platform bills by hand ("Bill directly"
-in the platform admin, and all businesses created by the platform admin) are never paused. The platform admin
-sees paying businesses, revenue from paying businesses only, payment problems and paused businesses, and can
-extend a trial by 14 days.
+```powershell
+cd D:\Hotel\backend; mvn test
+```
+```powershell
+cd D:\Hotel\bff; npm test
+```
 
-**Email.** Sent through [Resend](https://resend.com) (`server/email.js`; other services only need a `send()`
-function). Every email is saved first and sent in the background with 3 retries, and each event emails at most
-once. Emails sent:
+- **Backend (83 tests, about 2 minutes):** each run starts the real backend on its own throwaway embedded
+  PostgreSQL, so your database is never touched. Razorpay calls go to a fake HTTP client, so no internet or keys are needed.
+  - **Unit:** secret encryption, Razorpay payment and subscription signatures, webhook parsing, phone numbers,
+    email escaping, order status.
+  - **API:** gateway-only access, sign-in, server-side prices, unpaid orders kept from kitchens, refunds, the
+    WhatsApp "ready" alert, the Razorpay payment and webhook path, walls between businesses, branded sites, plan
+    limits, invitations, password reset and change (other sessions signed out), email confirmation, subscribing and
+    cancelling, ordering pausing after the trial and grace period, menu translations, and counter billing (Cashier
+    role limits, cash change, phone orders paid at the counter, closing report totals, UPI ID check), and item photos (real JPEG/PNG/WebP only, 400 KB limit, versioned links), and item numbers (unique per business, auto-numbered per stall, custom series per stall with overlap and full-series checks, renumbering), and table service (seating, rounds, guest QR orders held for confirmation, voids, served, move, merge, discount, split settlement, report, QR secrecy, switched off for food courts).
+- **Gateway (16 tests, under a second):** the real `server.js` in front of a fake backend.
+  - **Session cookie:** HttpOnly, never visible to scripts; browser-sent credentials and internal key dropped.
+  - **Requests:** JSON-only writes, webhooks passed through byte-for-byte, rate limiting, live-update streams.
+  - **Pages:** security headers, React page fallback, clear error when the backend is down.
 
-- **Accounts:** welcome + confirm-your-email after sign-up; "set your password" invitations for owners added by
-  the platform admin and for staff added by an owner (no more sharing temporary passwords); password reset
-  (`/#/forgot`, link valid 1 hour, single use); "your password was changed" security notice.
-- **Billing:** subscription confirmed, payment receipt, payment failed, subscription stopped, subscription cancelled.
-- **Reminders** (checked hourly): trial ends in 3 days, trial has ended, online ordering paused.
+- **Phonetic typing (5 tests, same command):** `idly` → ఇడ్లీ / இட்லி / इडली / ಇಡ್ಲಿ, word list, choices, learning from saved translations.
+- **Customer page translations (4 tests, `npm test` in `frontend`):** every phrase exists in Telugu, Tamil, Hindi and Kannada,
+  in the right script, with the same placeholders as English.
+- **Bill calculation and cart lines (9 tests, same command):** the browser's tax maths matches the server's (rates, discount spread,
+  service charge, packaging, prices with tax, round-off); items with options are kept, priced and sent correctly.
 
-Security: one-time links are stored only as SHA-256 hashes; "forgot password" gives the same answer whether or
-not an account exists; changing or resetting a password signs the user out on every other device. Owners see a
-banner until they confirm their email, and can resend the link or change their password on the **Account** page.
-The platform admin has a "Recent emails" log; in development (`EMAIL_PROVIDER=mock`) it also shows each email's
-text with clickable links, so you can follow reset and invitation links without a real inbox.
+The React screens themselves have no automated tests yet; they are checked by building them and using them in the browser.
+Customer page text lives in `frontend/src/i18n.js`; add a phrase there in all five languages before using it.
+Phonetic typing in the menu Translate window runs in the browser (`frontend/src/translit.js`, word list in
+`frontend/src/dishwords.js`); nothing is sent to an outside service.
 
-**Branding and white-label.** Every business can set a logo, brand colour and tagline (admin **Branding**
-tab); they appear on its ordering page, pickup board, kitchen and admin screens, browser tab title and icon.
-On the Solo Restaurant and Enterprise plans, "Powered by CourtHub" disappears and the business can use its
-own web address (e.g. `order.sindus.com`): the owner adds a CNAME record pointing to the platform, and
-requests on that address show only that business. On a branded address only that business's staff can
-sign in, and other businesses' pages and orders are hidden.
+## Production settings
 
-**SMS & WhatsApp alerts** (Pro and Enterprise plans). At checkout the customer picks WhatsApp, SMS or
-no alert and enters a mobile number (local numbers get the food court's country code, default +91). When
-the last stall marks its part ready, the customer gets one message with the order number and the stalls
-to collect from. Food court admins can also send a confirmation when the order is placed, switch each
-channel off, and see a message log with a Retry button on the "SMS & WhatsApp" tab. Messages are saved
-first and sent in the background (`server/notifications.js`), so a slow provider never holds up the
-kitchen; failures retry 3 times with backoff, and a customer never gets the same alert twice. The platform
-admin sees messages sent per food court, for usage billing.
+| Part | Setting |
+|---|---|
+| Backend | `SPRING_PROFILES_ACTIVE=prod`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` (required: there are no defaults), `JWT_SECRET` (32+ chars), `INTERNAL_KEY` |
+| Encryption | `APP_ENCRYPTION_KEY`: 64 hex characters (32 bytes). Encrypts each business's Razorpay secrets. Back it up; if lost, businesses must reconnect Razorpay |
+| Links in emails | `PUBLIC_URL`, e.g. `https://courthub.example.com` |
+| Customer payments | `PAYMENT_PROVIDER=none` in production. Each business connects its own Razorpay keys on its Payments tab; its webhook URL is shown there |
+| SMS / WhatsApp | `NOTIFY_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM`, optional `TWILIO_WHATSAPP_READY_CONTENT_SID` (approved WhatsApp template: 1 = business, 2 = order number, 3 = stalls) |
+| Email | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` (on a domain verified in Resend) |
+| Plan billing | `BILLING_PROVIDER=razorpay`, `BILLING_RAZORPAY_KEY_ID`, `BILLING_RAZORPAY_KEY_SECRET`, `BILLING_RAZORPAY_WEBHOOK_SECRET` (the platform's own Razorpay account, Subscriptions enabled; webhook URL `/api/webhooks/billing`, subscription.* events), `BILLING_GRACE_DAYS` (default 3), `TRIAL_DAYS` (default 14) |
+| Gateway | `NODE_ENV=production`, `INTERNAL_KEY` (same value), `BACKEND_URL`, `PORT` |
 
-To send real messages, set `NOTIFY_PROVIDER=twilio` and the `TWILIO_*` values (see `.env.example`).
-For WhatsApp outside the Twilio sandbox, Meta requires an approved message template for business-started
-messages: create one with variables {{1}} food court, {{2}} order number, {{3}} stalls, and set
-`TWILIO_WHATSAPP_READY_CONTENT_SID`. Other providers (MSG91, Gupshup, Meta's WhatsApp Cloud API) only need
-a `send()` function in `server/messaging.js`. For SMS in India, sender IDs and templates must also be
-registered on DLT through your provider.
+## Development stand-ins
 
-**Security.** HttpOnly SameSite session cookie; state-changing requests must be JSON (blocks cross-site
-form posts); scrypt password hashes; login rate limit; suspension and deactivation take effect on the next
-request; customer order tracking uses a secret token; public live events carry order numbers only, no names.
+With the `mock` providers nothing leaves your machine:
+- **Payments:** card/UPI open a "Test payment" window instead of Razorpay.
+- **SMS/WhatsApp:** messages are written to the backend log (`[messaging:mock]`).
+- **Email:** emails are written to the backend log, and the platform admin's **Emails** list shows their text, so reset, invitation and confirmation links can be opened from there.
+- **Plan billing:** "Subscribe" opens an "Authorise (test)" window; nothing is charged.
 
-## Configuration (`.env`, see `.env.example`)
-
-| Variable | Default | |
-|---|---|---|
-| `PORT` | 3000 | |
-| `DB_PATH` | `data/courthub.db` | |
-| `JWT_SECRET` | insecure dev value | **Required** when `NODE_ENV=production` |
-| `NODE_ENV` | | `production` also makes the cookie HTTPS-only |
-| `SEED_DEMO` | `true` | Set `false` in production |
-| `PAYMENT_PROVIDER` | `mock` (dev), `none` (production) | For businesses without Razorpay: `mock` simulates card/UPI; `none` = cash only. `mock` is refused in production |
-| `APP_ENCRYPTION_KEY` | derived from `JWT_SECRET` in dev | **Required** in production: 32 bytes (64 hex characters). Encrypts stored Razorpay secrets |
-| `AWAITING_PAYMENT_MINUTES` | 30 | When an unpaid card/UPI order expires |
-| `TRIAL_DAYS` | 14 | Free trial length for self-service sign-ups |
-| `SIGNUP_ENABLED` | `true` | Set `false` to close self-service sign-up |
-| `BILLING_PROVIDER` | `mock` (dev); in production `razorpay` if keys are set, else `none` | `none` = nothing charged or paused. `mock` is refused in production |
-| `BILLING_RAZORPAY_KEY_ID`, `BILLING_RAZORPAY_KEY_SECRET` | | The **platform's** Razorpay keys for plan fees |
-| `BILLING_RAZORPAY_WEBHOOK_SECRET` | | Secret for the `/api/webhooks/billing` webhook |
-| `BILLING_GRACE_DAYS` | 3 | Days after a trial ends / payments stop before online ordering pauses |
-| `PUBLIC_URL` | `http://localhost:3000` | This site's address, used in email links. **Set it in production** |
-| `EMAIL_PROVIDER` | `mock` (dev); in production `resend` if `RESEND_API_KEY` is set, else `none` | `mock` writes emails to the log and is refused in production; `none` records emails as not sent |
-| `RESEND_API_KEY` | | From your Resend account |
-| `EMAIL_FROM` | `CourtHub <no-reply@courthub.test>` | Sender; its domain must be verified in Resend |
-| `NOTIFY_PROVIDER` | `mock` | `mock` prints messages to the server log; `twilio` sends real ones |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | | Required for `twilio` |
-| `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM` | | Sender numbers (at least one) |
-| `TWILIO_WHATSAPP_READY_CONTENT_SID` | | Approved WhatsApp template for "order ready" |
+In the `prod` profile all four default to `none` (off) unless set.
 
 ## Before going live
 
-1. **Payments** — each business connects Razorpay (test keys first, then live) and adds the webhook. Turn on automatic capture in Razorpay. Back up `APP_ENCRYPTION_KEY`: without it, stored keys cannot be read.
-2. **Billing** — in your Razorpay account, enable Subscriptions and UPI AutoPay, set the `BILLING_RAZORPAY_*` keys, and add the webhook `https://<your-domain>/api/webhooks/billing` with the subscription events above. Try it with test keys first. Add GST invoices / tax details if you need them (Razorpay can send its own invoices).
-3. **Email & sign-up** — create a Resend account, verify your sending domain (SPF/DKIM records), set `RESEND_API_KEY`, `EMAIL_FROM` and `PUBLIC_URL`. Add Terms / Privacy pages to link from the sign-up form.
-4. **Database** — SQLite suits one server. For several servers, move to PostgreSQL and send live events through Redis.
-5. **Alerts** — add Twilio credentials, get the WhatsApp template approved, and register SMS templates on DLT (India). Consider deleting phone numbers after a set period.
-6. **Custom domains** — HTTPS certificates for businesses' own addresses, issued automatically (e.g. Caddy on-demand TLS, or Cloudflare for SaaS).
-7. **Operations** — HTTPS, backups, logging and monitoring; a remove demo accounts (`SEED_DEMO=false`).
-8. **Extras** — printable QR codes, stall commission and payouts, order number reset per day, receipts.
+1. **Platform owner** — set `SEED_DEMO=false` (the server refuses demo data on a non-local `PUBLIC_URL`), set
+   `PLATFORM_ADMIN_EMAIL`, start once, and set your password and two-factor from the emailed link. Invite a second
+   owner so you can always let each other back in. Keep the break-glass command (`--break-glass=email`) in your runbook.
+2. **Secrets** — set `JWT_SECRET`, `APP_ENCRYPTION_KEY` (back it up: without it stored Razorpay keys and
+   authenticator secrets cannot be read) and the internal key shared by the gateway and the backend.
+3. **Payments and billing** — each business connects Razorpay (test keys first) and adds the webhook. In your own
+   Razorpay account set the `BILLING_RAZORPAY_*` keys and the billing webhook. Try everything with test keys first.
+4. **Email** — a Resend account with a verified sending domain (SPF/DKIM), `RESEND_API_KEY`, `EMAIL_FROM`, and
+   `PUBLIC_URL` set to the final HTTPS address (passkeys are tied to it).
+5. **Alerts** — Twilio credentials, an approved WhatsApp template, and SMS templates registered on DLT (India).
+6. **Custom domains** — automatic HTTPS certificates for businesses' own addresses (e.g. Caddy on-demand TLS or
+   Cloudflare for SaaS).
+7. **Operations** — HTTPS, PostgreSQL backups, logging and monitoring.

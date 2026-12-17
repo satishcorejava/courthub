@@ -18,7 +18,7 @@
 
   <properties>
     <java.version>21</java.version>
-    <embedded-postgres.version>2.1.0</embedded-postgres.version>
+    <embedded-postgres.version>2.2.3</embedded-postgres.version>
   </properties>
 
   <dependencies>

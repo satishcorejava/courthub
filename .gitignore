@@ -1,0 +1,14 @@
+node_modules/
+data/
+.env
+
+# New stack
+.tools/
+.data/
+backend/target/
+backend/config/
+frontend/dist/
+
+# Logs and local tooling
+*.log
+.claude/

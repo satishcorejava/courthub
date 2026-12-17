@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CourtHub</title>
+<style>
+:root{
+  --bg:#f6f5f2;--surface:#fff;--surface2:#f0eee9;--text:#1d1b18;--muted:#6b665e;--border:#e2ded6;
+  --accent:#e8590c;--accent-ink:#fff;--ok:#2b8a3e;--warn:#e67700;--info:#1c7ed6;--danger:#c92a2a;
+  --radius:12px;--shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141311;--surface:#1e1c19;--surface2:#272521;--text:#f1eee8;--muted:#a59f94;--border:#353129;
+  --accent:#ff7a2e;--ok:#51cf66;--warn:#ffa94d;--info:#4dabf7;--danger:#ff6b6b;--shadow:none}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--border)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;max-width:1280px;margin:auto}
+.brand{font-weight:800;font-size:18px;margin-right:auto}.brand span{color:var(--accent)}
+nav{display:flex;gap:4px;overflow-x:auto;padding:0 16px 8px;max-width:1280px;margin:auto}
+nav button{white-space:nowrap}
+main{max-width:1280px;margin:auto;padding:16px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:7px 12px}
+button:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button.tab.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+button.sm{padding:4px 9px;font-size:13px}
+button:disabled{opacity:.45;cursor:not-allowed}
+select,input,textarea{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 10px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px}
+.grid{display:grid;gap:12px}
+.g-items{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.g-kpi{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.layout{display:grid;grid-template-columns:1fr 340px;gap:16px;align-items:start}
+.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;align-items:start}
+@media (max-width:860px){.layout,.cols3{grid-template-columns:1fr}}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.muted{color:var(--muted)}.small{font-size:13px}
+h1,h2,h3{margin:0 0 10px}h2{font-size:20px}h3{font-size:16px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:12px}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--surface2);color:var(--muted)}
+.pill.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.pill.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.pill.info{background:color-mix(in srgb,var(--info) 18%,transparent);color:var(--info)}
+.pill.bad{background:color-mix(in srgb,var(--danger) 18%,transparent);color:var(--danger)}
+.item .emoji{font-size:30px}.item h3{margin:6px 0 2px}
+.price{font-weight:700}
+.kpi .v{font-size:26px;font-weight:800}.kpi .l{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:middle}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.tablewrap{overflow-x:auto}
+.barrow{display:grid;grid-template-columns:120px 1fr 80px;gap:8px;align-items:center;margin:6px 0}
+.barbg{background:var(--surface2);border-radius:6px;height:14px;overflow:hidden}.barfill{background:var(--accent);height:100%}
+.col h3{display:flex;justify-content:space-between}
+.ticket{border-left:4px solid var(--accent);margin-bottom:10px}
+.ticket.s-preparing{border-left-color:var(--warn)}.ticket.s-ready{border-left-color:var(--ok)}
+.board{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:600px){.board{grid-template-columns:1fr}}
+.nums{display:flex;flex-wrap:wrap;gap:10px}
+.num{font-size:34px;font-weight:800;padding:10px 18px;border-radius:12px;background:var(--surface2)}
+.num.ready{background:var(--ok);color:#fff}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.modal .card{max-width:440px;width:100%}
+.form{display:grid;gap:8px}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:30}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">🍽️ Court<span>Hub</span> <span class="pill">SaaS demo</span></div>
+    <label class="row small muted">Food court
+      <select id="tenantSel"></select>
+    </label>
+    <button class="sm" data-a="reset" title="Restore demo data">Reset demo</button>
+  </div>
+  <nav id="roles"></nav>
+</header>
+<main id="app"></main>
+<div id="modal"></div>
+
+<script>
+/* ===================== Data layer (localStorage, synced across tabs) ===================== */
+const KEY = 'courthub.v1';
+const uid = p => p + Math.random().toString(36).slice(2, 9);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function seed() {
+  const plans = [
+    {id:'basic', name:'Basic', price:49, maxStalls:4, features:['Self-order kiosk / QR menu','Kitchen display','Pickup board']},
+    {id:'pro', name:'Pro', price:129, maxStalls:12, features:['Everything in Basic','Sales analytics','Menu availability control']},
+    {id:'ent', name:'Enterprise', price:349, maxStalls:99, features:['Everything in Pro','Unlimited stalls','Priority support & SLA']},
+  ];
+  const tenants = [
+    {id:'t1', name:'Metro Mall Food Court', city:'Downtown', plan:'pro', status:'active', tax:5, currency:'₹', createdAt:Date.now()-86400e3*120},
+    {id:'t2', name:'Tech Park Eats', city:'IT Corridor', plan:'basic', status:'active', tax:5, currency:'₹', createdAt:Date.now()-86400e3*30},
+  ];
+  const stalls = [], items = [];
+  const addStall = (tenantId, name, emoji, cuisine, menu) => {
+    const id = uid('s'); stalls.push({id, tenantId, name, emoji, cuisine, open:true});
+    menu.forEach(([n, p, veg, d]) => items.push({id:uid('i'), stallId:id, name:n, price:p, veg, desc:d, available:true}));
+  };
+  addStall('t1','Burger Barn','🍔','American',[['Classic Burger',149,false,'Grilled patty, cheese, pickles'],['Veg Crunch Burger',119,true,'Crispy veg patty, mayo'],['Peri Peri Fries',89,true,'Spicy seasoned fries']]);
+  addStall('t1','Spice Route','🍛','North Indian',[['Paneer Butter Masala Thali',229,true,'With 2 rotis, rice & dal'],['Chicken Biryani',249,false,'Hyderabadi dum style'],['Chole Bhature',159,true,'Two bhature, pickle']]);
+  addStall('t1','Wok Express','🍜','Chinese',[['Veg Hakka Noodles',169,true,'Wok-tossed noodles'],['Chilli Chicken',219,false,'Dry, Indo-Chinese'],['Veg Momos (8)',129,true,'Steamed, red chutney']]);
+  addStall('t1','Pizza Piazza','🍕','Italian',[['Margherita',199,true,'Tomato, mozzarella, basil'],['Farmhouse',269,true,'Onion, capsicum, mushroom'],['Pepperoni',299,false,'Classic pepperoni']]);
+  addStall('t1','Cool Sips','🥤','Beverages',[['Cold Coffee',109,true,'Blended, with ice cream'],['Fresh Lime Soda',69,true,'Sweet or salted'],['Mango Shake',119,true,'Seasonal Alphonso']]);
+  addStall('t2','Dosa Corner','🥞','South Indian',[['Masala Dosa',99,true,'With sambar & chutney'],['Idli Vada Combo',79,true,'2 idli + 1 vada'],['Filter Coffee',39,true,'Strong and frothy']]);
+  addStall('t2','Wrap & Roll','🌯','Fast food',[['Paneer Tikka Roll',129,true,'Tandoori paneer wrap'],['Chicken Kathi Roll',149,false,'Kolkata style']]);
+
+  const S = {plans, tenants, stalls, items, orders:[], counters:{t1:100, t2:100}};
+  // Seed some historical orders so the dashboards are not empty
+  const names = ['Asha','Ravi','Meera','John','Fatima','Karan','Neha','Arjun','Priya','Sam'];
+  for (let k = 0; k < 26; k++) {
+    const tId = k % 4 === 0 ? 't2' : 't1';
+    const tStalls = stalls.filter(s => s.tenantId === tId);
+    const picks = tStalls.sort(() => Math.random() - .5).slice(0, 1 + (k % 2));
+    const cart = picks.flatMap(st => items.filter(i => i.stallId === st.id).slice(0, 1 + (k % 2))
+      .map(i => ({itemId:i.id, stallId:st.id, name:i.name, price:i.price, qty:1 + (k % 3 === 0)})));
+    createOrder(S, tId, names[k % names.length], k % 3 ? 'UPI' : 'Card', cart, 'collected', Date.now() - (k * 37 + 20) * 60e3);
+  }
+  return S;
+}
+
+function createOrder(S, tenantId, customer, payment, cart, status = 'new', at = Date.now()) {
+  const t = S.tenants.find(x => x.id === tenantId);
+  const number = ++S.counters[tenantId];
+  const byStall = {};
+  cart.forEach(l => (byStall[l.stallId] ||= []).push({itemId:l.itemId, name:l.name, qty:l.qty, price:l.price}));
+  const subtotal = cart.reduce((a, l) => a + l.price * l.qty, 0);
+  const tax = Math.round(subtotal * t.tax) / 100;
+  const order = {id:uid('o'), tenantId, number, customer, payment, createdAt:at, subtotal, tax, total:subtotal + tax,
+    tickets:Object.entries(byStall).map(([stallId, lines]) => ({stallId, status, lines, updatedAt:at}))};
+  S.orders.push(order);
+  return order;
+}
+
+let S = load();
+function load() { try { const r = localStorage.getItem(KEY); if (r) return JSON.parse(r); } catch (e) {} return seed(); }
+function commit() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} render(); }
+window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { S = JSON.parse(e.newValue); render(); } });
+
+/* ===================== UI state ===================== */
+const ui = {role:'customer', tenantId:'t1', stall:'all', kitchenStall:null, cart:[], adminTab:'dash', menuStall:null, myOrders:[]};
+try { Object.assign(ui, JSON.parse(sessionStorage.getItem('courthub.ui') || '{}')); } catch (e) {}
+const persistUi = () => { try { sessionStorage.setItem('courthub.ui', JSON.stringify({role:ui.role, tenantId:ui.tenantId, kitchenStall:ui.kitchenStall, myOrders:ui.myOrders})); } catch (e) {} };
+
+const ROLES = [
+  ['customer','🛒 Customer ordering'],['kitchen','👩‍🍳 Stall kitchen'],['board','📺 Pickup board'],
+  ['admin','🏢 Food court admin'],['platform','☁️ SaaS platform admin'],
+];
+const T = () => S.tenants.find(t => t.id === ui.tenantId) || S.tenants[0];
+const money = v => T().currency + (Math.round(v * 100) / 100).toLocaleString(undefined, {minimumFractionDigits:0, maximumFractionDigits:2});
+const stallsOf = tid => S.stalls.filter(s => s.tenantId === tid);
+const stall = id => S.stalls.find(s => s.id === id);
+const orderStatus = o => {
+  const st = o.tickets.map(t => t.status);
+  if (st.every(s => s === 'collected')) return 'collected';
+  if (st.every(s => s === 'ready' || s === 'collected')) return 'ready';
+  if (st.some(s => s !== 'new')) return 'preparing';
+  return 'new';
+};
+const PILL = {new:'info', preparing:'warn', ready:'ok', collected:''};
+const toast = msg => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.append(d); setTimeout(() => d.remove(), 2200); };
+
+/* ===================== Render ===================== */
+function render() {
+  if (!S.tenants.find(t => t.id === ui.tenantId)) ui.tenantId = S.tenants[0]?.id;
+  document.getElementById('tenantSel').innerHTML = S.tenants.map(t =>
+    `<option value="${t.id}" ${t.id === ui.tenantId ? 'selected' : ''}>${esc(t.name)}${t.status !== 'active' ? ' (suspended)' : ''}</option>`).join('');
+  document.getElementById('roles').innerHTML = ROLES.map(([k, l]) =>
+    `<button class="tab sm ${ui.role === k ? 'on' : ''}" data-a="role" data-v="${k}">${l}</button>`).join('');
+  const app = document.getElementById('app');
+  const views = {customer:vCustomer, kitchen:vKitchen, board:vBoard, admin:vAdmin, platform:vPlatform};
+  if (ui.role !== 'platform' && T().status !== 'active')
+    app.innerHTML = `<div class="card empty"><h2>⛔ ${esc(T().name)} is suspended</h2>Reactivate it from the SaaS platform admin.</div>`;
+  else app.innerHTML = views[ui.role]();
+  persistUi();
+}
+
+/* ---------- Customer: browse all stalls, single cart, single payment ---------- */
+function vCustomer() {
+  const t = T(), stalls = stallsOf(t.id);
+  const visible = S.items.filter(i => { const s = stall(i.stallId); return s.tenantId === t.id && (ui.stall === 'all' || ui.stall === s.id); });
+  const items = visible.map(i => {
+    const s = stall(i.stallId), off = !s.open || !i.available;
+    return `<div class="card item">
+      <div class="row between"><span class="emoji">${s.emoji}</span><span class="pill ${i.veg ? 'ok' : 'bad'}">${i.veg ? '● Veg' : '● Non-veg'}</span></div>
+      <h3>${esc(i.name)}</h3><div class="small muted">${esc(s.name)} · ${esc(i.desc)}</div>
+      <div class="row between" style="margin-top:10px"><span class="price">${money(i.price)}</span>
+      ${off ? `<span class="pill">${s.open ? 'Sold out' : 'Stall closed'}</span>` : `<button class="primary sm" data-a="add" data-v="${i.id}">Add +</button>`}</div></div>`;
+  }).join('');
+  const cartByStall = {};
+  ui.cart.forEach(l => (cartByStall[l.stallId] ||= []).push(l));
+  const sub = ui.cart.reduce((a, l) => a + l.price * l.qty, 0), tax = Math.round(sub * t.tax) / 100;
+  const mine = ui.myOrders.map(id => S.orders.find(o => o.id === id)).filter(o => o && orderStatus(o) !== 'collected');
+  return `<div class="layout"><section>
+    <div class="row between"><h2>${esc(t.name)}</h2><span class="muted small">Order from any stall — one cart, one payment</span></div>
+    <div class="chips"><button class="tab sm ${ui.stall === 'all' ? 'on' : ''}" data-a="stall" data-v="all">All stalls</button>
+      ${stalls.map(s => `<button class="tab sm ${ui.stall === s.id ? 'on' : ''}" data-a="stall" data-v="${s.id}">${s.emoji} ${esc(s.name)}</button>`).join('')}</div>
+    <div class="grid g-items">${items || '<div class="empty">No items yet.</div>'}</div>
+  </section>
+  <aside class="grid">
+    <div class="card"><h3>Your cart</h3>
+    ${ui.cart.length ? Object.entries(cartByStall).map(([sid, ls]) => `<div style="margin-bottom:8px"><div class="small muted">${stall(sid).emoji} ${esc(stall(sid).name)}</div>
+      ${ls.map(l => `<div class="row between"><span>${esc(l.name)}</span><span class="row"><button class="sm" data-a="dec" data-v="${l.itemId}">−</button>${l.qty}<button class="sm" data-a="add" data-v="${l.itemId}">+</button><b>${money(l.price * l.qty)}</b></span></div>`).join('')}</div>`).join('')
+      + `<hr style="border:0;border-top:1px solid var(--border)">
+      <div class="row between small muted"><span>Subtotal</span><span>${money(sub)}</span></div>
+      <div class="row between small muted"><span>Tax (${t.tax}%)</span><span>${money(tax)}</span></div>
+      <div class="row between"><b>Total</b><b>${money(sub + tax)}</b></div>
+      <div class="form" style="margin-top:10px"><input id="cname" placeholder="Your name (for pickup)">
+      <select id="cpay"><option>UPI</option><option>Card</option><option>Cash at counter</option></select>
+      <button class="primary" data-a="checkout">Pay & place order</button></div>`
+      : '<div class="muted small">Cart is empty. Add items from any stall.</div>'}
+    </div>
+    ${mine.length ? `<div class="card"><h3>Track my orders</h3>${mine.map(o => `<div style="margin-bottom:8px"><div class="row between"><b>#${o.number}</b><span class="pill ${PILL[orderStatus(o)]}">${orderStatus(o)}</span></div>
+      ${o.tickets.map(tk => `<div class="row between small"><span>${stall(tk.stallId)?.emoji} ${esc(stall(tk.stallId)?.name)}</span><span class="pill ${PILL[tk.status]}">${tk.status}</span></div>`).join('')}</div>`).join('')}</div>` : ''}
+  </aside></div>`;
+}
+
+/* ---------- Kitchen display per stall ---------- */
+function vKitchen() {
+  const stalls = stallsOf(T().id);
+  if (!stalls.find(s => s.id === ui.kitchenStall)) ui.kitchenStall = stalls[0]?.id;
+  const s = stall(ui.kitchenStall);
+  if (!s) return '<div class="card empty">No stalls yet.</div>';
+  const tickets = S.orders.filter(o => o.tenantId === T().id).flatMap(o => o.tickets.filter(t => t.stallId === s.id).map(t => ({o, t})));
+  const col = (st, label, next, btn) => {
+    const list = tickets.filter(x => x.t.status === st).sort((a, b) => a.o.createdAt - b.o.createdAt);
+    return `<div class="col"><h3>${label}<span class="pill ${PILL[st]}">${list.length}</span></h3>
+      ${list.map(({o, t}) => `<div class="card ticket s-${st}"><div class="row between"><b>#${o.number} · ${esc(o.customer)}</b><span class="small muted">${ago(o.createdAt)}</span></div>
+      <ul style="margin:6px 0;padding-left:18px">${t.lines.map(l => `<li>${l.qty} × ${esc(l.name)}</li>`).join('')}</ul>
+      <button class="primary sm" data-a="advance" data-v="${o.id}" data-s="${s.id}" data-n="${next}">${btn}</button></div>`).join('') || '<div class="muted small">—</div>'}</div>`;
+  };
+  return `<div class="row between" style="margin-bottom:12px"><h2>${s.emoji} ${esc(s.name)} — Kitchen</h2>
+    <div class="row"><select data-a="kstall">${stalls.map(x => `<option value="${x.id}" ${x.id === s.id ? 'selected' : ''}>${x.emoji} ${esc(x.name)}</option>`).join('')}</select>
+    <button class="sm" data-a="toggleOpen" data-v="${s.id}">${s.open ? '🟢 Open — close stall' : '🔴 Closed — open stall'}</button></div></div>
+    <div class="cols3">${col('new', 'New', 'preparing', 'Start preparing')}${col('preparing', 'Preparing', 'ready', 'Mark ready 🔔')}${col('ready', 'Ready for pickup', 'collected', 'Handed over ✓')}</div>`;
+}
+const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+
+/* ---------- Pickup board (TV screen) ---------- */
+function vBoard() {
+  const active = S.orders.filter(o => o.tenantId === T().id && orderStatus(o) !== 'collected');
+  const prep = active.filter(o => orderStatus(o) !== 'ready'), ready = active.filter(o => orderStatus(o) === 'ready');
+  return `<h2>${esc(T().name)} — Order status</h2><div class="board">
+    <div class="card"><h3>⏳ Preparing</h3><div class="nums">${prep.map(o => `<div class="num" title="${o.tickets.map(t => stall(t.stallId).name + ': ' + t.status).join(', ')}">${o.number}</div>`).join('') || '<span class="muted">No orders</span>'}</div></div>
+    <div class="card"><h3>✅ Ready — please collect</h3><div class="nums">${ready.map(o => `<div class="num ready">${o.number}</div>`).join('') || '<span class="muted">No orders</span>'}</div></div></div>
+    <p class="muted small">Tip: open this view on a TV in a second browser tab — it updates live as kitchens mark orders ready.</p>`;
+}
+
+/* ---------- Food court (tenant) admin ---------- */
+function vAdmin() {
+  const t = T(), tabs = [['dash','Dashboard'],['stalls','Stalls'],['menu','Menu'],['orders','Orders'],['settings','Settings']];
+  const body = {dash:aDash, stalls:aStalls, menu:aMenu, orders:aOrders, settings:aSettings}[ui.adminTab]();
+  return `<div class="row between"><h2>${esc(t.name)} — Admin</h2><span class="pill info">Plan: ${S.plans.find(p => p.id === t.plan).name}</span></div>
+    <div class="chips">${tabs.map(([k, l]) => `<button class="tab sm ${ui.adminTab === k ? 'on' : ''}" data-a="atab" data-v="${k}">${l}</button>`).join('')}</div>${body}`;
+}
+function aDash() {
+  const os = S.orders.filter(o => o.tenantId === T().id);
+  const gmv = os.reduce((a, o) => a + o.total, 0);
+  const perStall = stallsOf(T().id).map(s => ({s, v:os.flatMap(o => o.tickets).filter(tk => tk.stallId === s.id).reduce((a, tk) => a + tk.lines.reduce((b, l) => b + l.qty * l.price, 0), 0)})).sort((a, b) => b.v - a.v);
+  const max = Math.max(1, ...perStall.map(x => x.v));
+  const itemCount = {};
+  os.forEach(o => o.tickets.forEach(tk => tk.lines.forEach(l => itemCount[l.name] = (itemCount[l.name] || 0) + l.qty)));
+  const top = Object.entries(itemCount).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const kpis = [['Total sales', money(gmv)], ['Orders', os.length], ['Avg. order value', money(os.length ? gmv / os.length : 0)], ['Active orders', os.filter(o => orderStatus(o) !== 'collected').length]];
+  return `<div class="grid g-kpi">${kpis.map(([l, v]) => `<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('')}</div>
+  <div class="layout" style="margin-top:12px"><div class="card"><h3>Sales by stall</h3>
+    ${perStall.map(({s, v}) => `<div class="barrow"><span class="small">${s.emoji} ${esc(s.name)}</span><div class="barbg"><div class="barfill" style="width:${v / max * 100}%"></div></div><span class="small" style="text-align:right">${money(v)}</span></div>`).join('')}
+    <p class="small muted">Stall-wise revenue is the basis for settlement / commission payouts to each vendor.</p></div>
+  <div class="card"><h3>Top items</h3>${top.map(([n, q], i) => `<div class="row between small"><span>${i + 1}. ${esc(n)}</span><b>${q}</b></div>`).join('') || '<span class="muted">No data</span>'}</div></div>`;
+}
+function aStalls() {
+  const t = T(), plan = S.plans.find(p => p.id === t.plan), list = stallsOf(t.id), full = list.length >= plan.maxStalls;
+  return `<div class="card"><div class="tablewrap"><table><tr><th>Stall</th><th>Cuisine</th><th>Items</th><th>Status</th><th></th></tr>
+    ${list.map(s => `<tr><td>${s.emoji} ${esc(s.name)}</td><td>${esc(s.cuisine)}</td><td>${S.items.filter(i => i.stallId === s.id).length}</td>
+    <td><span class="pill ${s.open ? 'ok' : ''}">${s.open ? 'Open' : 'Closed'}</span></td>
+    <td class="row"><button class="sm" data-a="toggleOpen" data-v="${s.id}">${s.open ? 'Close' : 'Open'}</button><button class="sm" data-a="delStall" data-v="${s.id}">Remove</button></td></tr>`).join('')}</table></div>
+    <h3 style="margin-top:16px">Onboard a stall <span class="small muted">(${list.length}/${plan.maxStalls} on ${plan.name} plan)</span></h3>
+    ${full ? `<div class="pill warn">Stall limit reached — upgrade the plan from the SaaS platform admin.</div>` :
+    `<form class="row" data-f="addStall"><input name="emoji" value="🌮" style="width:60px"><input name="name" placeholder="Stall name" required><input name="cuisine" placeholder="Cuisine"><button class="primary">Add stall</button></form>`}</div>`;
+}
+function aMenu() {
+  const list = stallsOf(T().id);
+  if (!list.find(s => s.id === ui.menuStall)) ui.menuStall = list[0]?.id;
+  if (!ui.menuStall) return '<div class="card empty">Add a stall first.</div>';
+  const items = S.items.filter(i => i.stallId === ui.menuStall);
+  return `<div class="card"><div class="row" style="margin-bottom:10px"><select data-a="mstall">${list.map(s => `<option value="${s.id}" ${s.id === ui.menuStall ? 'selected' : ''}>${s.emoji} ${esc(s.name)}</option>`).join('')}</select></div>
+    <div class="tablewrap"><table><tr><th>Item</th><th>Type</th><th>Price</th><th>Available</th><th></th></tr>
+    ${items.map(i => `<tr><td>${esc(i.name)}<div class="small muted">${esc(i.desc)}</div></td><td><span class="pill ${i.veg ? 'ok' : 'bad'}">${i.veg ? 'Veg' : 'Non-veg'}</span></td>
+    <td><input type="number" min="0" value="${i.price}" style="width:90px" data-a="price" data-v="${i.id}"></td>
+    <td><input type="checkbox" ${i.available ? 'checked' : ''} data-a="avail" data-v="${i.id}"></td>
+    <td><button class="sm" data-a="delItem" data-v="${i.id}">Delete</button></td></tr>`).join('')}</table></div>
+    <h3 style="margin-top:16px">Add menu item</h3>
+    <form class="row" data-f="addItem"><input name="name" placeholder="Item name" required><input name="desc" placeholder="Description"><input name="price" type="number" min="0" placeholder="Price" required style="width:100px">
+    <label class="row small"><input type="checkbox" name="veg" checked> Veg</label><button class="primary">Add item</button></form></div>`;
+}
+function aOrders() {
+  const os = S.orders.filter(o => o.tenantId === T().id).sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
+  return `<div class="card tablewrap"><table><tr><th>#</th><th>Customer</th><th>Stalls</th><th>Payment</th><th>Total</th><th>Status</th><th>Placed</th></tr>
+  ${os.map(o => `<tr><td><b>${o.number}</b></td><td>${esc(o.customer)}</td><td>${o.tickets.map(t => stall(t.stallId)?.emoji || '').join(' ')}</td><td>${esc(o.payment)}</td><td>${money(o.total)}</td>
+  <td><span class="pill ${PILL[orderStatus(o)]}">${orderStatus(o)}</span></td><td class="small muted">${ago(o.createdAt)}</td></tr>`).join('')}</table></div>`;
+}
+function aSettings() {
+  const t = T();
+  return `<form class="card form" data-f="settings" style="max-width:420px"><label>Food court name<input name="name" value="${esc(t.name)}" style="width:100%"></label>
+    <label>Location<input name="city" value="${esc(t.city)}" style="width:100%"></label>
+    <label>Tax rate (%)<input name="tax" type="number" step="0.1" min="0" value="${t.tax}" style="width:100%"></label>
+    <label>Currency symbol<input name="currency" value="${esc(t.currency)}" style="width:100%"></label>
+    <button class="primary">Save settings</button></form>`;
+}
+
+/* ---------- SaaS platform owner ---------- */
+function vPlatform() {
+  const mrr = S.tenants.filter(t => t.status === 'active').reduce((a, t) => a + S.plans.find(p => p.id === t.plan).price, 0);
+  const kpis = [['Tenants (food courts)', S.tenants.length], ['Active', S.tenants.filter(t => t.status === 'active').length], ['MRR', '$' + mrr], ['ARR', '$' + mrr * 12], ['Total stalls', S.stalls.length], ['Orders processed', S.orders.length]];
+  return `<h2>☁️ CourtHub platform — subscription management</h2>
+  <div class="grid g-kpi">${kpis.map(([l, v]) => `<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('')}</div>
+  <div class="card" style="margin-top:12px"><h3>Tenants</h3><div class="tablewrap"><table><tr><th>Food court</th><th>Location</th><th>Plan</th><th>Stalls</th><th>Orders</th><th>Status</th><th></th></tr>
+  ${S.tenants.map(t => `<tr><td><b>${esc(t.name)}</b><div class="small muted">since ${new Date(t.createdAt).toLocaleDateString()}</div></td><td>${esc(t.city)}</td>
+    <td><select data-a="plan" data-v="${t.id}">${S.plans.map(p => `<option value="${p.id}" ${p.id === t.plan ? 'selected' : ''}>${p.name} ($${p.price}/mo)</option>`).join('')}</select></td>
+    <td>${stallsOf(t.id).length}</td><td>${S.orders.filter(o => o.tenantId === t.id).length}</td>
+    <td><span class="pill ${t.status === 'active' ? 'ok' : 'bad'}">${t.status}</span></td>
+    <td><button class="sm" data-a="suspend" data-v="${t.id}">${t.status === 'active' ? 'Suspend' : 'Reactivate'}</button></td></tr>`).join('')}</table></div>
+  <h3 style="margin-top:16px">Onboard a new food court</h3>
+  <form class="row" data-f="addTenant"><input name="name" placeholder="Food court name" required><input name="city" placeholder="Location"><select name="plan">${S.plans.map(p => `<option value="${p.id}">${p.name}</option>`).join('')}</select><button class="primary">Create tenant</button></form></div>
+  <h3 style="margin-top:16px">Subscription plans</h3>
+  <div class="grid g-kpi">${S.plans.map(p => `<div class="card"><h3>${p.name}</h3><div class="v" style="font-size:24px;font-weight:800">$${p.price}<span class="small muted">/month</span></div>
+    <div class="small muted">Up to ${p.maxStalls >= 99 ? 'unlimited' : p.maxStalls} stalls</div><ul class="small">${p.features.map(f => `<li>${f}</li>`).join('')}</ul></div>`).join('')}</div>`;
+}
+
+/* ===================== Events ===================== */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b || b.tagName === 'SELECT' || b.type === 'checkbox' || b.type === 'number') return;
+  const a = b.dataset.a, v = b.dataset.v;
+  if (a === 'role') { ui.role = v; render(); }
+  else if (a === 'stall') { ui.stall = v; render(); }
+  else if (a === 'atab') { ui.adminTab = v; render(); }
+  else if (a === 'add') {
+    const it = S.items.find(i => i.id === v), l = ui.cart.find(x => x.itemId === v);
+    l ? l.qty++ : ui.cart.push({itemId:v, stallId:it.stallId, name:it.name, price:it.price, qty:1}); render();
+  }
+  else if (a === 'dec') { const l = ui.cart.find(x => x.itemId === v); if (--l.qty <= 0) ui.cart = ui.cart.filter(x => x !== l); render(); }
+  else if (a === 'checkout') {
+    const name = document.getElementById('cname').value.trim() || 'Guest', pay = document.getElementById('cpay').value;
+    const o = createOrder(S, ui.tenantId, name, pay, ui.cart);
+    ui.cart = []; ui.myOrders.push(o.id); commit();
+    document.getElementById('modal').innerHTML = `<div class="modal" data-a="close"><div class="card" style="text-align:center"><div style="font-size:42px">🎉</div>
+      <h2>Order #${o.number} placed</h2><p class="muted">Paid ${money(o.total)} via ${esc(pay)}. Your order was sent to ${o.tickets.length} stall${o.tickets.length > 1 ? 's' : ''}.
+      Watch the pickup board for your number.</p><button class="primary" data-a="close">Done</button></div></div>`;
+  }
+  else if (a === 'close') document.getElementById('modal').innerHTML = '';
+  else if (a === 'advance') {
+    const o = S.orders.find(x => x.id === v), tk = o.tickets.find(t => t.stallId === b.dataset.s);
+    tk.status = b.dataset.n; tk.updatedAt = Date.now(); commit();
+    if (b.dataset.n === 'ready') toast(`Order #${o.number} ready at ${stall(tk.stallId).name}`);
+  }
+  else if (a === 'toggleOpen') { const s = stall(v); s.open = !s.open; commit(); }
+  else if (a === 'delStall') { if (confirm('Remove this stall and its menu?')) { S.stalls = S.stalls.filter(s => s.id !== v); S.items = S.items.filter(i => i.stallId !== v); commit(); } }
+  else if (a === 'delItem') { S.items = S.items.filter(i => i.id !== v); commit(); }
+  else if (a === 'suspend') { const t = S.tenants.find(x => x.id === v); t.status = t.status === 'active' ? 'suspended' : 'active'; commit(); }
+  else if (a === 'reset') { if (confirm('Reset all demo data?')) { S = seed(); ui.cart = []; ui.myOrders = []; commit(); } }
+});
+document.addEventListener('change', e => {
+  const el = e.target, a = el.dataset.a, v = el.dataset.v;
+  if (el.id === 'tenantSel') { ui.tenantId = el.value; ui.cart = []; ui.stall = 'all'; render(); }
+  else if (a === 'kstall') { ui.kitchenStall = el.value; render(); }
+  else if (a === 'mstall') { ui.menuStall = el.value; render(); }
+  else if (a === 'price') { S.items.find(i => i.id === v).price = Math.max(0, +el.value); commit(); }
+  else if (a === 'avail') { S.items.find(i => i.id === v).available = el.checked; commit(); }
+  else if (a === 'plan') { S.tenants.find(t => t.id === v).plan = el.value; commit(); toast('Plan updated'); }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target, d = Object.fromEntries(new FormData(f)), kind = f.dataset.f;
+  if (kind === 'addStall') S.stalls.push({id:uid('s'), tenantId:ui.tenantId, name:d.name, emoji:d.emoji || '🍴', cuisine:d.cuisine, open:true});
+  if (kind === 'addItem') S.items.push({id:uid('i'), stallId:ui.menuStall, name:d.name, desc:d.desc, price:+d.price, veg:!!d.veg, available:true});
+  if (kind === 'settings') Object.assign(T(), {name:d.name, city:d.city, tax:+d.tax, currency:d.currency || '$'});
+  if (kind === 'addTenant') { const id = uid('t'); S.tenants.push({id, name:d.name, city:d.city, plan:d.plan, status:'active', tax:5, currency:'₹', createdAt:Date.now()}); S.counters[id] = 100; ui.tenantId = id; }
+  commit(); toast('Saved');
+});
+setInterval(() => { if (ui.role === 'kitchen' || ui.role === 'board') render(); }, 30000);
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+import { useEffect, useState } from 'react';
+import { useApp } from '../../app-context.jsx';
+import { useAction, useData } from '../../hooks.js';
+import { api } from '../../lib.js';
+import { Upsell } from '../../features.jsx';
+
+const TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+
+export default function Branding() {
+  const { me, refreshMe, toast } = useApp();
+  const [d] = useData('/admin/settings');
+  const act = useAction();
+  const [st, setSt] = useState(null);
+  useEffect(() => {
+    if (d) setSt({ color: d.tenant.brandColor || '#ea580c', logo: d.tenant.logo, tagline: d.tenant.tagline, domain: d.tenant.customDomain });
+  }, [d]);
+  if (!d || !st) return <div className="empty">Loading…</div>;
+  const whiteLabel = d.plan.whiteLabel;
+
+  const pickLogo = act(async file => {
+    if (!file) return;
+    if (!TYPES.includes(file.type)) throw new Error('Choose a PNG, JPG, WebP or SVG image');
+    if (file.size > 150 * 1024) throw new Error('That image is over 150 KB. Try a smaller one.');
+    const logo = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(new Error('Could not read that file'));
+      r.readAsDataURL(file);
+    });
+    setSt(s => ({ ...s, logo }));
+  });
+  const save = act(async e => {
+    e.preventDefault();
+    const body = { brandColor: st.color, logo: st.logo, tagline: st.tagline };
+    if (whiteLabel) body.customDomain = st.domain;
+    await api('/admin/branding', { method: 'PATCH', body });
+    await refreshMe();
+    toast('Branding saved');
+  });
+
+  return (
+    <div className="two">
+      <form className="card form" onSubmit={save}>
+        <h3>Your brand</h3>
+        <p className="small muted">Shown on your ordering page, pickup board, kitchen screens and admin.</p>
+        <div className="row">
+          {st.logo ? <img className="logo-preview" src={st.logo} alt="Logo preview" /> : null}
+          <div className="grid" style={{ gap: 6 }}>
+            <label className="btn sm">Upload logo<input type="file" accept={TYPES.join(',')} hidden onChange={e => pickLogo(e.target.files[0])} /></label>
+            <button type="button" className="sm" onClick={() => setSt({ ...st, logo: '' })}>Remove logo</button>
+            <span className="small muted">PNG, JPG, WebP or SVG, up to 150 KB. Square works best.</span>
+          </div>
+        </div>
+        <label>Brand colour
+          <div className="row"><input type="color" value={st.color} onChange={e => setSt({ ...st, color: e.target.value })} /><code className="link">{st.color}</code></div>
+        </label>
+        <label>Tagline<input maxLength={100} placeholder="e.g. Smash burgers, made fresh" value={st.tagline} onChange={e => setSt({ ...st, tagline: e.target.value })} /></label>
+        {whiteLabel ? (
+          <label>Your own web address
+            <input placeholder="order.yourbrand.com" autoComplete="off" value={st.domain} onChange={e => setSt({ ...st, domain: e.target.value })} />
+          </label>
+        ) : <div><span className="label-text">Your own web address</span><Upsell feature="white_label" compact /></div>}
+        {whiteLabel && <div className="small muted">At your domain provider, add a <b>CNAME</b> record for this address pointing to <code className="link">{location.host}</code>.</div>}
+        <button className="primary">Save branding</button>
+      </form>
+      <div><h3>Preview</h3>
+        <div className="card" style={{ '--accent': st.color }}>
+          <div className="row between">
+            <h3 className="court-head" style={{ margin: 0 }}>{st.logo && <img src={st.logo} alt="" />}{me.tenant.name}</h3>
+            <span className="small muted">{st.tagline}</span>
+          </div>
+          <div className="card item mt"><div className="item-body"><h3>Sample item</h3>
+            <div className="item-foot"><span className="price">₹199</span>
+              <button type="button" className="primary add-btn" style={{ background: st.color, borderColor: st.color }}>Add</button></div></div></div>
+          <p className="small muted mt">{whiteLabel ? 'No CourtHub branding is shown to your customers.' : 'Powered by CourtHub'}</p>
+        </div>
+      </div>
+    </div>
+  );
+}

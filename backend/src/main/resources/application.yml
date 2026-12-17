@@ -1,0 +1,83 @@
+server:
+  port: ${BACKEND_PORT:8080}
+  # The Express gateway is the only client; it reaches the backend on the internal network.
+  address: ${BACKEND_BIND:127.0.0.1}
+
+spring:
+  application:
+    name: courthub-backend
+  # Development default: start an embedded PostgreSQL (see EmbeddedDatabaseConfig).
+  # Production: SPRING_PROFILES_ACTIVE=prod with DATABASE_URL / DATABASE_USER / DATABASE_PASSWORD.
+  profiles:
+    default: embedded-db
+  jackson:
+    default-property-inclusion: non_null
+  mvc:
+    async:
+      request-timeout: -1   # Server-Sent Events streams stay open
+  flyway:
+    enabled: true
+
+courthub:
+  # Shared secret: requests without it are refused, so only the Express gateway can call the backend.
+  internal-key: ${INTERNAL_KEY:dev-internal-key-change-me}
+  # HMAC key for session tokens (at least 32 characters).
+  jwt-secret: ${JWT_SECRET:dev-only-insecure-jwt-secret-change-me-please}
+  session-hours: ${SESSION_HOURS:12}
+  seed-demo: ${SEED_DEMO:true}
+  # 'mock' simulates card/UPI for businesses without Razorpay (development); 'none' = cash only.
+  payment-provider: ${PAYMENT_PROVIDER:mock}
+  awaiting-payment-minutes: ${AWAITING_PAYMENT_MINUTES:30}
+  embedded-db:
+    data-dir: ${EMBEDDED_DB_DIR:../.data/postgres}
+    port: ${EMBEDDED_DB_PORT:54329}
+  # This site's address, used for links in emails.
+  public-url: ${PUBLIC_URL:http://localhost:4000}
+  # The first platform owner: created once, when there is none, and emailed a link to choose their own password.
+  platform-admin-email: ${PLATFORM_ADMIN_EMAIL:}
+  platform-admin-name: ${PLATFORM_ADMIN_NAME:Platform owner}
+  # Encrypts each business's stored Razorpay secrets (32 bytes as 64 hex characters or base64).
+  # Empty = derived from JWT_SECRET (development only). Back it up: without it stored keys cannot be read.
+  encryption-key: ${APP_ENCRYPTION_KEY:}
+  trial-days: ${TRIAL_DAYS:14}
+  signup-enabled: ${SIGNUP_ENABLED:true}
+  messaging:
+    provider: ${NOTIFY_PROVIDER:mock}
+    twilio:
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      sms-from: ${TWILIO_SMS_FROM:}
+      whatsapp-from: ${TWILIO_WHATSAPP_FROM:}
+      whatsapp-ready-content-sid: ${TWILIO_WHATSAPP_READY_CONTENT_SID:}
+  email:
+    provider: ${EMAIL_PROVIDER:mock}
+    from: ${EMAIL_FROM:CourtHub <no-reply@courthub.test>}
+    resend-api-key: ${RESEND_API_KEY:}
+  billing:
+    provider: ${BILLING_PROVIDER:mock}
+    key-id: ${BILLING_RAZORPAY_KEY_ID:}
+    key-secret: ${BILLING_RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${BILLING_RAZORPAY_WEBHOOK_SECRET:}
+    grace-days: ${BILLING_GRACE_DAYS:3}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+  # Database login comes from the environment (DATABASE_USER, DATABASE_PASSWORD), never from this file.
+  # On your machine it comes from the git-ignored backend/config/application-local.yml instead.
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/courthub?connectTimeout=10}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+courthub:
+  seed-demo: ${SEED_DEMO:false}
+  payment-provider: ${PAYMENT_PROVIDER:none}
+  # Development stand-ins are off in production unless switched on explicitly.
+  messaging:
+    provider: ${NOTIFY_PROVIDER:none}
+  email:
+    provider: ${EMAIL_PROVIDER:none}
+  billing:
+    provider: ${BILLING_PROVIDER:none}

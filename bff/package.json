@@ -1,0 +1,21 @@
+{
+  "name": "courthub-bff",
+  "version": "1.0.0",
+  "description": "Express gateway for CourtHub: serves the React app, owns the session cookie, rate limits and security headers, and forwards API calls to the Spring Boot backend.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --env-file-if-exists=.env --watch server.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "http-proxy-middleware": "^3.0.11"
+  }
+}

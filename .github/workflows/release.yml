@@ -1,0 +1,104 @@
+# Release: push a version tag (git tag v1.2.0 && git push origin v1.2.0).
+#   1. runs the same checks as CI
+#   2. builds the backend and web images, both tagged with the version, and pushes them to GitHub's
+#      private container registry (ghcr.io/<owner>/courthub-backend and courthub-web)
+#   3. deploys that version to the server over SSH, once the "production" environment is set up
+#      (see deploy/README.md); until then it stops after step 2.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: Build and push images
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: courthub-backend
+            context: backend
+            file: backend/Dockerfile
+          - image: courthub-web
+            context: .
+            file: bff/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image name
+        id: name
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.image }}:${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.name.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  deploy:
+    name: Deploy to server
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Set up in Settings → Environments → production (add yourself as a required reviewer to approve each release).
+    environment: production
+    # Skipped until the repository variable DEPLOY_HOST is set (Settings → Secrets and variables → Actions → Variables).
+    # It must be a repository variable: a job's `if` is decided before environment variables are loaded.
+    if: vars.DEPLOY_HOST != ''
+    steps:
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # The server's host key is pinned: never trust whatever answers on first connect.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy ${{ github.ref_name }}
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/courthub' }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "${DEPLOY_USER:-deploy}@${HOST}" "${DEPLOY_DIR}/deploy.sh ${GITHUB_REF_NAME}"
+      - name: Check the site answers
+        if: vars.SITE_URL != ''
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            curl -fsS "$SITE_URL/api/health" && exit 0
+            sleep 10
+          done
+          echo "The site did not answer after deploying" >&2
+          exit 1

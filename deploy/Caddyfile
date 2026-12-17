@@ -1,0 +1,38 @@
+# HTTPS in front of CourtHub. Certificates come from Let's Encrypt automatically.
+# SITE_DOMAIN and ACME_EMAIL come from deploy/.env (see docker-compose.yml).
+{
+	email {$ACME_EMAIL}
+	# Businesses' own addresses get a certificate on their first visit, but only after the
+	# gateway confirms a business has that address (otherwise anyone could make us request certificates).
+	on_demand_tls {
+		ask http://web:4000/internal/tls-allowed
+	}
+}
+
+(courthub) {
+	encode zstd gzip
+	# The certificate check is for Caddy only.
+	@internal path /internal/*
+	respond @internal 404
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy web:4000 {
+		# Live updates (kitchen screens, pickup board) must not be buffered.
+		flush_interval -1
+	}
+}
+
+# The platform's own address.
+{$SITE_DOMAIN} {
+	import courthub
+}
+
+# Any other name pointed at this server: a business's own web address.
+https:// {
+	tls {
+		on_demand
+	}
+	import courthub
+}

@@ -112,6 +112,9 @@ Phonetic typing in the menu Translate window runs in the browser (`frontend/src/
 
 ## Production settings
 
+Templates with every setting: [deploy/backend.env.example](deploy/backend.env.example) and
+[deploy/web.env.example](deploy/web.env.example).
+
 | Part | Setting |
 |---|---|
 | Backend | `SPRING_PROFILES_ACTIVE=prod`, `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` (required: there are no defaults), `JWT_SECRET` (32+ chars), `INTERNAL_KEY` |
@@ -145,6 +148,11 @@ In the `prod` profile all four default to `none` (off) unless set.
 4. **Email** — a Resend account with a verified sending domain (SPF/DKIM), `RESEND_API_KEY`, `EMAIL_FROM`, and
    `PUBLIC_URL` set to the final HTTPS address (passkeys are tied to it).
 5. **Alerts** — Twilio credentials, an approved WhatsApp template, and SMS templates registered on DLT (India).
-6. **Custom domains** — automatic HTTPS certificates for businesses' own addresses (e.g. Caddy on-demand TLS or
-   Cloudflare for SaaS).
-7. **Operations** — HTTPS, PostgreSQL backups, logging and monitoring.
+6. **Custom domains** — handled by Caddy's on-demand certificates in the deployment setup (see below).
+7. **Operations** — PostgreSQL backups and a practised restore, uptime monitoring of `/api/health`, and log alerts.
+
+## Deploying
+
+Docker images for the backend and for the gateway with the built React app, a Compose file with Caddy for HTTPS,
+and a release workflow that builds, pushes and deploys on a version tag (`git tag v1.2.0 && git push origin v1.2.0`).
+Server setup, settings templates, rollback, break-glass and backups: [deploy/README.md](deploy/README.md).

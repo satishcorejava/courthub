@@ -1,0 +1,14 @@
+# Build context for bff/Dockerfile (repository root). Only frontend/ and bff/ are needed.
+**/node_modules/
+**/dist/
+**/*.log
+.git/
+.github/
+.data/
+.tools/
+data/
+backend/
+deploy/
+.env
+**/.env
+**/.env.*

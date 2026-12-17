@@ -32,7 +32,9 @@ if (env.NODE_ENV === 'production' && !env.INTERNAL_KEY) throw new Error('INTERNA
 const COOKIE = 'ch_session';
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 'loopback');
+// Whose X-Forwarded-For to believe, so rate limits see the visitor's address and not the proxy's.
+// Behind Caddy in Docker the proxy is on a private network: TRUST_PROXY=uniquelocal.
+app.set('trust proxy', env.TRUST_PROXY || 'loopback');
 
 // ---------- Security headers ----------
 app.use((req, res, next) => {
@@ -124,6 +126,22 @@ for (const p of ['/api/auth/reset', '/api/auth/change-password', '/api/signup', 
   '/api/auth/mfa/totp/confirm', '/api/auth/mfa/passkey/finish']) {
   app.post(p, json, (req, res, next) => sessionCall(req, res, p).catch(next));
 }
+
+// ---------- Certificates for businesses' own web addresses ----------
+// Caddy asks this before getting an HTTPS certificate for an unknown name (on-demand TLS):
+// 200 only when a business has that address, so strangers can't make the server request certificates.
+// The Caddyfile hides /internal/ from the internet; Caddy calls the gateway directly.
+app.get('/internal/tls-allowed', async (req, res) => {
+  const domain = String(req.query.domain || '').toLowerCase();
+  if (!/^[a-z0-9.-]{1,253}$/.test(domain)) return res.sendStatus(400);
+  try {
+    const r = await fetch(`${config.backendUrl}/api/site`, { headers: { 'X-Internal-Key': config.internalKey, 'X-Site-Host': domain } });
+    const site = r.ok ? await r.json() : {};
+    res.sendStatus(site.mode === 'tenant' ? 200 : 404);
+  } catch {
+    res.sendStatus(503);
+  }
+});
 
 // Everything else under /api goes to the backend unchanged (bodies and live-update streams are piped as-is).
 app.use('/api', createProxyMiddleware({

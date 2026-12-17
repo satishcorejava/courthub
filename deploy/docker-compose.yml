@@ -1,0 +1,84 @@
+# CourtHub on one server. Lives in /opt/courthub next to Caddyfile, deploy.sh, .env, backend.env and web.env.
+# See deploy/README.md. Day to day you only run ./deploy.sh <version>.
+#
+#   internet ─► caddy (80/443) ─► web (gateway + React app) ─► backend (Spring Boot) ─► PostgreSQL
+#
+# Only Caddy publishes ports. The backend is on the "app" network, which Caddy is not on,
+# and it refuses any request without the internal key that only the gateway has.
+
+name: courthub
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 20m, max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificates: keep this volume
+      - caddy_config:/config
+    networks: [edge]
+    depends_on: [web]
+    logging: *logging
+
+  web:
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX in .env}/courthub-web:${COURTHUB_VERSION:?set COURTHUB_VERSION in .env}
+    restart: unless-stopped
+    env_file: web.env
+    environment:
+      BACKEND_URL: http://backend:8080
+      TRUST_PROXY: uniquelocal
+    networks: [edge, app]
+    depends_on: [backend]
+    logging: *logging
+
+  backend:
+    image: ${IMAGE_PREFIX}/courthub-backend:${COURTHUB_VERSION}
+    restart: unless-stopped
+    env_file: backend.env
+    # Exactly one copy: live updates and timed jobs run inside this process.
+    deploy:
+      replicas: 1
+    stop_grace_period: 30s
+    networks: [app]
+    logging: *logging
+
+  # Optional database on the same server, for a first launch without a managed database:
+  #   docker compose --profile local-db up -d
+  # and in backend.env: DATABASE_URL=jdbc:postgresql://postgres:5432/courthub
+  # You are then responsible for backups (see deploy/README.md).
+  postgres:
+    image: postgres:17
+    profiles: [local-db]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: courthub
+      POSTGRES_USER: ${POSTGRES_USER:-courthub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [app]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d courthub"]
+      interval: 10s
+      retries: 5
+    logging: *logging
+
+networks:
+  edge: {}
+  app: {}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  postgres_data: {}

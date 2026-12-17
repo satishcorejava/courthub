@@ -5,6 +5,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The release workflow runs these same checks before building images.
+  workflow_call:
 
 permissions:
   contents: read
@@ -66,3 +68,34 @@ jobs:
       - run: npm ci
       - run: node --check server.js
       - run: npm test
+
+  docker:
+    name: Docker images and deploy files
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the Compose file, Caddyfile and deploy script
+        working-directory: deploy
+        run: |
+          cp .env.example .env && cp backend.env.example backend.env && cp web.env.example web.env
+          docker compose config --quiet
+          docker run --rm -e SITE_DOMAIN=courthub.example.com -e ACME_EMAIL=ops@example.com \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.8.4 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          sh -n deploy.sh
+      - uses: docker/setup-buildx-action@v3
+      # Built but not pushed; the Release workflow pushes. Shares its build cache.
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile
+          push: false
+          cache-from: type=gha,scope=courthub-backend
+          cache-to: type=gha,mode=max,scope=courthub-backend
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: bff/Dockerfile
+          push: false
+          cache-from: type=gha,scope=courthub-web
+          cache-to: type=gha,mode=max,scope=courthub-web

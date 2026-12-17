@@ -28,6 +28,7 @@ function fakeBackend() {
       }
       if (req.url === '/api/auth/me') return req.headers.authorization === 'Bearer session-token-123' ? send(200, { user: { id: 'u1' } })
         : req.headers.authorization ? (res.setHeader('X-Session-Ended', '1'), send(200, { signedIn: false })) : send(200, { signedIn: false });
+      if (req.url === '/api/site') return send(200, req.headers['x-site-host'] === 'food.example.com' ? { mode: 'tenant', active: true } : { mode: 'platform' });
       if (req.url === '/api/expired') return send(401, { error: 'Session expired' });
       if (req.url === '/api/kitchen/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -168,6 +169,22 @@ describe('request checks', () => {
     assert.equal(res.headers.get('cache-control'), 'no-cache, no-transform');
     assert.equal(res.headers.get('x-accel-buffering'), 'no');
     assert.match(await res.text(), /event: hello/);
+  });
+});
+
+describe('certificates for businesses\' own addresses', () => {
+  test('allowed only for an address a business has', async () => {
+    assert.equal((await call('/internal/tls-allowed?domain=Food.Example.com')).status, 200);
+    assert.equal(lastSeen('/api/site').headers['x-site-host'], 'food.example.com');
+    assert.equal(lastSeen('/api/site').headers['x-internal-key'], 'test-internal-key');
+    assert.equal((await call('/internal/tls-allowed?domain=random.example.net')).status, 404);
+  });
+
+  test('malformed names are refused without asking the backend', async () => {
+    const before = seen.length;
+    assert.equal((await call('/internal/tls-allowed?domain=a%20b')).status, 400);
+    assert.equal((await call('/internal/tls-allowed')).status, 400);
+    assert.equal(seen.length, before);
   });
 });
 

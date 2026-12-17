@@ -12,3 +12,7 @@ frontend/dist/
 # Logs and local tooling
 *.log
 .claude/
+
+# Server settings (deploy/*.env.example are the templates)
+deploy/.env
+deploy/*.env

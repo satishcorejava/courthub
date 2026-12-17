@@ -56,7 +56,7 @@ $env:Path = "D:\Hotel\.tools\apache-maven-3.9.9\bin;$env:Path"
 
 1. **Backend**, with your local PostgreSQL:
    ```powershell
-   cd D:\Hotel\backend; mvn spring-boot:run "-Dspring-boot.run.profiles=prod,local"
+   cd D:\Hotel\backend; .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=prod,local"
    ```
    The `local` profile reads `backend/config/application-local.yml`. That file is git-ignored and holds your database
    login, demo data and the development stand-ins. `application.yml` itself holds no passwords.
@@ -79,7 +79,7 @@ Flyway creates the tables on the backend's first start, and the demo data is add
 ## Tests
 
 ```powershell
-cd D:\Hotel\backend; mvn test
+cd D:\Hotel\backend; .\mvnw.cmd test
 ```
 ```powershell
 cd D:\Hotel\bff; npm test

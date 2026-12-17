@@ -15,7 +15,7 @@
   "dependencies": {
     "cookie-parser": "^1.4.7",
     "express": "^5.1.0",
-    "express-rate-limit": "^7.5.0",
+    "express-rate-limit": "^8.7.6",
     "http-proxy-middleware": "^3.0.11"
   }
 }

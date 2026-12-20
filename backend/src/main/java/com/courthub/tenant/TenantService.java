@@ -88,10 +88,17 @@ public class TenantService {
     m.put("businessType", t.businessType());
     m.put("tagline", t.tagline());
     m.put("logo", t.logoData());
+    m.put("coverUrl", coverUrl(t));
     m.put("color", t.brandColor());
     m.put("menuLanguages", langs(t));
     m.put("kiosk", has(t.id(), "kiosk"));
     return m;
+  }
+
+  /** The public, cacheable link to the business's cover photo, or null when it has none. */
+  public String coverUrl(TenantRow t) {
+    return jdbc.sql("SELECT version FROM tenant_covers WHERE tenant_id = ?").param(t.id()).query(Long.class).optional()
+        .map(v -> "/api/public/courts/" + t.slug() + "/cover?v=" + v).orElse(null);
   }
 
   public Map<String, Object> brandOut(TenantRow t) {
@@ -102,6 +109,7 @@ public class TenantService {
     m.put("businessType", t.businessType());
     m.put("color", t.brandColor());
     m.put("logo", t.logoData());
+    m.put("coverUrl", coverUrl(t));
     m.put("tagline", t.tagline());
     m.put("whiteLabel", whiteLabel(t));
     return m;
@@ -123,6 +131,7 @@ public class TenantService {
     m.put("phoneCountryCode", t.phoneCountryCode());
     m.put("brandColor", t.brandColor());
     m.put("logo", t.logoData());
+    m.put("coverUrl", coverUrl(t));
     m.put("tagline", t.tagline());
     m.put("customDomain", t.customDomain() == null ? "" : t.customDomain());
     m.put("trialEndsAt", t.trialEndsAt());

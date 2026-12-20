@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app-context.jsx';
 import { useAction, useData } from '../../hooks.js';
-import { api } from '../../lib.js';
+import { api, resizePhoto } from '../../lib.js';
 import { Upsell } from '../../features.jsx';
 
 const TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
@@ -12,7 +12,7 @@ export default function Branding() {
   const act = useAction();
   const [st, setSt] = useState(null);
   useEffect(() => {
-    if (d) setSt({ color: d.tenant.brandColor || '#ea580c', logo: d.tenant.logo, tagline: d.tenant.tagline, domain: d.tenant.customDomain });
+    if (d) setSt({ color: d.tenant.brandColor || '#ea580c', logo: d.tenant.logo, tagline: d.tenant.tagline, domain: d.tenant.customDomain, cover: d.tenant.coverUrl || '' });
   }, [d]);
   if (!d || !st) return <div className="empty">Loading…</div>;
   const whiteLabel = d.plan.whiteLabel;
@@ -28,6 +28,19 @@ export default function Branding() {
       r.readAsDataURL(file);
     });
     setSt(s => ({ ...s, logo }));
+  });
+  // The cover photo is saved as soon as it is chosen or removed (it is too large to keep in the form).
+  const pickCover = act(async file => {
+    if (!file) return;
+    const image = await resizePhoto(file, { width: 1200, height: 400 });
+    const r = await api('/admin/branding/cover', { method: 'PUT', body: { image } });
+    setSt(s => ({ ...s, cover: r.coverUrl }));
+    toast('Cover photo saved');
+  });
+  const removeCover = act(async () => {
+    await api('/admin/branding/cover', { method: 'DELETE' });
+    setSt(s => ({ ...s, cover: '' }));
+    toast('Cover photo removed');
   });
   const save = act(async e => {
     e.preventDefault();
@@ -51,6 +64,16 @@ export default function Branding() {
             <span className="small muted">PNG, JPG, WebP or SVG, up to 150 KB. Square works best.</span>
           </div>
         </div>
+        <div className="grid" style={{ gap: 6 }}>
+          <span className="label-text">Cover photo</span>
+          {st.cover ? <img className="cover-preview" src={st.cover} alt="Cover photo preview" /> : null}
+          <div className="row">
+            <label className="btn sm">{st.cover ? 'Change cover photo' : 'Upload cover photo'}
+              <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { pickCover(e.target.files[0]); e.target.value = ''; }} /></label>
+            {st.cover && <button type="button" className="sm" onClick={removeCover}>Remove cover photo</button>}
+          </div>
+          <span className="small muted">Shown across the top of your ordering page. A wide photo of your food or counter works best; it is cropped to 3 : 1.</span>
+        </div>
         <label>Brand colour
           <div className="row"><input type="color" value={st.color} onChange={e => setSt({ ...st, color: e.target.value })} /><code className="link">{st.color}</code></div>
         </label>
@@ -65,6 +88,7 @@ export default function Branding() {
       </form>
       <div><h3>Preview</h3>
         <div className="card" style={{ '--accent': st.color }}>
+          {st.cover && <img className="store-cover" src={st.cover} alt="" />}
           <div className="row between">
             <h3 className="court-head" style={{ margin: 0 }}>{st.logo && <img src={st.logo} alt="" />}{me.tenant.name}</h3>
             <span className="small muted">{st.tagline}</span>

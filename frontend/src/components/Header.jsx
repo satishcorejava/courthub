@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useApp } from '../app-context.jsx';
 import { roleLabel } from '../lib.js';
 import Icon from './Icon.jsx';
@@ -6,6 +6,9 @@ import Icon from './Icon.jsx';
 export default function Header() {
   const { me, site, brand, signOut } = useApp();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // The ordering page shows the business's name itself, large: the bar then only carries the logo.
+  const onMenu = /^\/c\/[^/]+\/?$/.test(pathname) || (site?.mode === 'tenant' && pathname === '/');
   const u = me?.user;
   const home = site?.mode === 'tenant' || !brand?.slug ? '/' : `/c/${brand.slug}`;
   const initials = (u?.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
@@ -16,7 +19,7 @@ export default function Header() {
         {brand ? (
           <Link className="brand" to={home}>
             {brand.logo ? <img src={brand.logo} alt="" /> : <span className="logo-mark">{brand.name?.[0] || '•'}</span>}
-            <span style={{ color: 'var(--text)' }}>{brand.name}</span>
+            <span className={onMenu ? 'sr-only' : undefined} style={{ color: 'var(--text)' }}>{brand.name}</span>
           </Link>
         ) : (
           <Link className="brand" to="/"><span className="logo-mark">🍽️</span><b>Court<span>Hub</span></b></Link>
@@ -34,8 +37,9 @@ export default function Header() {
           </>
         ) : (
           <>
-            {site?.mode !== 'tenant' && !brand && <Link className="btn sm primary" to="/signup">Start free trial</Link>}
-            <Link className="btn sm ghost" to="/login">Sign in</Link>
+            {/* Customers never sign in: business pages keep only a small staff link in their footer. */}
+            {!brand && site?.mode !== 'tenant' && <Link className="btn sm primary" to="/signup">Start free trial</Link>}
+            {!brand && <Link className="btn sm ghost" to="/login">Sign in</Link>}
           </>
         )}
       </div>

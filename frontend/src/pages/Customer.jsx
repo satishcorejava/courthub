@@ -161,9 +161,10 @@ export default function Customer({ slug: siteSlug }) {
     <>
       <div className="layout" lang={lang}>
         <section>
+          {c.coverUrl && <img className="store-cover" src={c.coverUrl} alt="" />}
           <div className="menu-head">
             <div className="court-head">{c.logo && <img src={c.logo} alt="" />}
-              <div><h2 style={{ margin: 0 }}>{c.name}</h2>
+              <div><h1 className="store-name">{c.name}</h1>
                 <p className="tagline">{c.tagline || (isRestaurant ? c.location : t('taglineCourt'))}</p></div>
             </div>
             {offeredLangs.length > 1 && (
@@ -312,11 +313,15 @@ export default function Customer({ slug: siteSlug }) {
           )}
         </aside>
       </div>
-      {!c.whiteLabel && <p className="small muted mt" style={{ textAlign: 'center' }}>Powered by CourtHub</p>}
+      <p className="store-foot small muted">
+        {!c.whiteLabel && <span>Powered by CourtHub</span>}
+        <a href="/login">{t('staffSignIn')}</a>
+      </p>
 
       {count > 0 && (
         <button className="cart-bar" onClick={() => document.getElementById('cart')?.scrollIntoView({ behavior: 'smooth' })}>
-          <span><Icon name="cart" /> {count === 1 ? t('oneItem') : t('itemsCount', { n: count })}</span><span>{t('viewOrder', { amount: money(bill.totalCents, c.currency) })}</span>
+          <span><Icon name="cart" /> {count === 1 ? t('oneItem') : t('itemsCount', { n: count })}</span><span className="cart-bar-total">{t('viewOrder', { amount: money(bill.totalCents, c.currency) })}
+            {bill.totalCents !== bill.subtotalCents - (bill.discountCents || 0) && <small>{t(bill.packagingCents || bill.serviceChargeCents ? 'inclTaxCharges' : 'inclTax')}</small>}</span>
         </button>
       )}
 

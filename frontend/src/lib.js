@@ -237,11 +237,11 @@ const DISH_ICONS = [
 export const dishEmoji = (name, fallback = '🍽️') => DISH_ICONS.find(([re]) => re.test(name || ''))?.[1]
   || KINDS.find(k => k.dish.test(name || ''))?.emoji || fallback || '🍽️'; // then the kind of dish (Rasmalai → 🍨)
 
-/** Shrinks a chosen photo to 640×480 (centre-cropped) JPEG, as a data: URL small enough to upload. */
-export async function resizePhoto(file) {
+/** Shrinks a chosen photo to 640×480 (or the given size), centre-cropped JPEG, as a data: URL small enough to upload. */
+export async function resizePhoto(file, { width = 640, height = 480 } = {}) {
   if (!file?.type?.startsWith('image/')) throw new Error('Choose a photo (JPEG, PNG or WebP)');
   const bitmap = await createImageBitmap(file).catch(() => { throw new Error('That photo could not be opened'); });
-  const W = 640, H = 480;
+  const W = width, H = height;
   const scale = Math.max(W / bitmap.width, H / bitmap.height);
   const sw = W / scale, sh = H / scale;
   const canvas = document.createElement('canvas');

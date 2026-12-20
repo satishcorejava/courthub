@@ -637,4 +637,26 @@ public class AdminController {
     orders.menuChanged(t.id());
     return obj("tenant", tenants.tenantOut(tenants.byId(t.id()).orElseThrow()), "whiteLabel", whiteLabel);
   }
+
+  /** {image: "data:image/jpeg;base64,…"}: the cover photo across the top of the ordering page. */
+  @org.springframework.web.bind.annotation.PutMapping("/branding/cover")
+  public Map<String, Object> setCover(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
+    TenantRow t = owner(req);
+    ItemImages.Image img = ItemImages.decode(Check.body(body).get("image"));
+    jdbc.sql("""
+        INSERT INTO tenant_covers (tenant_id, image, image_type, version) VALUES (?, ?, ?, ?)
+        ON CONFLICT (tenant_id) DO UPDATE SET image = EXCLUDED.image, image_type = EXCLUDED.image_type,
+          version = GREATEST(EXCLUDED.version, tenant_covers.version + 1), updated_at = now()""")
+        .params(t.id(), img.bytes(), img.type(), System.currentTimeMillis()).update();
+    orders.menuChanged(t.id());
+    return obj("coverUrl", tenants.coverUrl(t));
+  }
+
+  @DeleteMapping("/branding/cover")
+  public Map<String, Object> removeCover(HttpServletRequest req) {
+    TenantRow t = owner(req);
+    jdbc.sql("DELETE FROM tenant_covers WHERE tenant_id = ?").param(t.id()).update();
+    orders.menuChanged(t.id());
+    return obj("ok", true);
+  }
 }

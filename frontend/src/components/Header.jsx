@@ -7,10 +7,11 @@ export default function Header() {
   const { me, site, brand, signOut } = useApp();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  // The ordering page shows the business's name itself, large: the bar then only carries the logo.
+  // The ordering page opens with the business's own name and logo, so customers get no bar above it (signed-in staff do).
   const onMenu = /^\/c\/[^/]+\/?$/.test(pathname) || (site?.mode === 'tenant' && pathname === '/');
   const u = me?.user;
   const home = site?.mode === 'tenant' || !brand?.slug ? '/' : `/c/${brand.slug}`;
+  if (onMenu && !u) return null;
   const initials = (u?.name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   return (
@@ -19,7 +20,7 @@ export default function Header() {
         {brand ? (
           <Link className="brand" to={home}>
             {brand.logo ? <img src={brand.logo} alt="" /> : <span className="logo-mark">{brand.name?.[0] || '•'}</span>}
-            <span className={onMenu ? 'sr-only' : undefined} style={{ color: 'var(--text)' }}>{brand.name}</span>
+            <span style={{ color: 'var(--text)' }}>{brand.name}</span>
           </Link>
         ) : (
           <Link className="brand" to="/"><span className="logo-mark">🍽️</span><b>Court<span>Hub</span></b></Link>

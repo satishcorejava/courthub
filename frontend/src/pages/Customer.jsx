@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useApp, useLive, usePageBrand } from '../app-context.jsx';
-import { api, dishEmoji, hueOf, itemText, MENU_LANGS, money, store, STATUS_PILL, razorpayCheckout } from '../lib.js';
+import { api, itemText, MENU_LANGS, money, store, razorpayCheckout } from '../lib.js';
 import { billLabels, errorText, optionLabels, translator } from '../i18n.js';
-import { cartKey, hasOptions, OptionPicker, orderLine, resolveLine } from '../options.jsx';
+import { cartKey, OptionPicker, orderLine, resolveLine } from '../options.jsx';
 import { BillRows, cartBill } from '../bill.jsx';
 import Icon from '../components/Icon.jsx';
-import { categoryName, groupByCategory } from '../menuGroups.js';
+import { groupByCategory, matchesMenu } from '../menuGroups.js';
 import CategoryChips, { SectionHead } from '../components/CategoryChips.jsx';
+import { LangSelect, OrderPanel, OrderStatus, StoreHero, StoreItem, StoreSkeleton } from '../components/StoreParts.jsx';
 
+const SMALL_MENU = 8; // up to this many dishes, search and a Popular row would only repeat what is on screen
 const METHOD_KEY = { upi: 'methodUpi', card: 'methodCard', cash: 'methodCash' };
 
 /** Customer ordering page: /c/:slug (or the home page on a business's own web address). */
@@ -18,6 +20,10 @@ export default function Customer({ slug: siteSlug }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const [vegOnly, setVegOnly] = useState(false);
+  const [sheet, setSheet] = useState(false); // phones: the order sheet is open
+  const menuTop = useRef(null);
   // Menu language: the customer's last choice, else their phone/browser language (te-IN, ta, hi, kn...).
   const [langPick, setLangPick] = useState(() => store.get('ch.lang', null)
     || (navigator.languages || []).map(l => l.slice(0, 2).toLowerCase()).find(l => MENU_LANGS[l]) || 'en');
@@ -68,8 +74,10 @@ export default function Customer({ slug: siteSlug }) {
   const bill = cartBill(c, lines, { parcel: true }); // pickup orders are packed
   const count = lines.reduce((a, l) => a + l.qty, 0);
 
+  useEffect(() => { if (!count) setSheet(false); }, [count]);
+
   if (error) return <div className="card empty"><h2>{error}</h2></div>;
-  if (!data) return <div className="empty">Loading…</div>;
+  if (!data) return <StoreSkeleton />;
 
   const isRestaurant = c.businessType === 'restaurant';
   const multi = data.stalls.length > 1;
@@ -80,10 +88,18 @@ export default function Customer({ slug: siteSlug }) {
   const lang = offeredLangs.includes(langPick) ? langPick : 'en';
   const chooseLang = l => { setLangPick(l); store.set('ch.lang', l); };
   const t = translator(lang);
-  const statusText = st => t(`status_${st}`);
-  const items = data.items.filter(i => filter === 'all' || i.stallId === filter);
-  // The menu in the owner's categories; a restaurant's chips jump to them, a food court's chips still pick a stall.
-  const groups = groupByCategory(items, data.categories);
+  const small = data.items.length <= SMALL_MENU;
+  const mixed = data.items.some(i => i.isVeg) && data.items.some(i => !i.isVeg);
+  const narrowed = !!query.trim() || (mixed && vegOnly);
+  const items = data.items.filter(i => (filter === 'all' || i.stallId === filter) && (!mixed || !vegOnly || i.isVeg)
+    && matchesMenu(i, query, lang, isRestaurant ? '' : stallById.get(i.stallId)?.name));
+  // The menu in the owner's categories; a restaurant's tabs jump to them, a food court's tabs pick a stall.
+  const groups = groupByCategory(items, data.categories).filter(g => !g.auto || (!small && !narrowed));
+  const clearFilters = () => { setQuery(''); setVegOnly(false); };
+  const pickStall = id => {
+    setFilter(id);
+    if (menuTop.current?.getBoundingClientRect().top < 0) menuTop.current.scrollIntoView();
+  };
   const secId = g => `menu-${g.id}`;
   const byStall = {};
   lines.forEach(l => (byStall[l.item.stallId] ||= []).push(l));
@@ -157,171 +173,135 @@ export default function Customer({ slug: siteSlug }) {
     }
   };
 
+  const paused = c.acceptingOrders === false;
+  const itemProps = (i, g) => {
+    const s = stallById.get(i.stallId);
+    return {
+      item: i, stall: s, showStall: !isRestaurant && multi && filter === 'all' && s.name !== g.name, lang, currency: c.currency, t, qty: inCart(i.id),
+      off: paused || !s.isOpen || !i.isAvailable,
+      offText: paused ? '' : !s.isOpen ? t(isRestaurant ? 'notAvailableNow' : 'stallClosed') : t('soldOut'),
+      onAdd: add, onDec: dec, onPick: setPicking,
+    };
+  };
+  const taxNote = bill.totalCents !== bill.subtotalCents - (bill.discountCents || 0)
+    && t(bill.packagingCents || bill.serviceChargeCents ? 'inclTaxCharges' : 'inclTax');
+
   return (
-    <>
-      <div className="layout" lang={lang}>
-        <section>
-          {c.coverUrl && <img className="store-cover" src={c.coverUrl} alt="" />}
-          <div className="menu-head">
-            <div className="court-head">{c.logo && <img src={c.logo} alt="" />}
-              <div><h1 className="store-name">{c.name}</h1>
-                <p className="tagline">{c.tagline || (isRestaurant ? c.location : t('taglineCourt'))}</p></div>
-            </div>
-            {offeredLangs.length > 1 && (
-              <div className="lang-switch" role="group" aria-label={t('language')}>
-                {offeredLangs.map(l => (
-                  <button key={l} lang={l} className={`tab sm ${lang === l ? 'on' : ''}`} aria-pressed={lang === l} onClick={() => chooseLang(l)}
-                    title={MENU_LANGS[l].name}>{MENU_LANGS[l].native}</button>
-                ))}
-              </div>
-            )}
-          </div>
-          {c.acceptingOrders === false && (
+    <div className="store" lang={lang}>
+      <StoreHero name={c.name} logo={c.logo} coverUrl={c.coverUrl} location={c.location} tagline={c.tagline || (isRestaurant ? '' : t('taglineCourt'))}>
+        {offeredLangs.length > 1 && <LangSelect langs={offeredLangs} lang={lang} onChange={chooseLang} label={t('language')} />}
+      </StoreHero>
+      <div className="layout">
+        <div className="st-main" ref={menuTop}>
+          {paused && (
             <div className="banner warn"><span><b>{t('pausedTitle')}</b> <span className="muted">{t('pausedHint')}</span></span></div>
+          )}
+          <OrderStatus orders={trackedViews} currency={c.currency} t={t} onPay={payNow} />
+          {(!small || mixed) && (
+            <div className="st-tools">
+              {!small && (
+                <label className="st-search"><Icon name="search" /><span className="sr-only">{t('searchMenu')}</span>
+                  <input type="search" value={query} placeholder={t('searchMenu')} maxLength={60} enterKeyHint="search" autoComplete="off"
+                    onChange={e => setQuery(e.target.value)} /></label>
+              )}
+              {mixed && (
+                <button className={`st-veg ${vegOnly ? 'on' : ''}`} aria-pressed={vegOnly} onClick={() => setVegOnly(v => !v)}>
+                  <span className="veg-mark" aria-hidden="true" />{t('vegOnly')}</button>
+              )}
+            </div>
           )}
           {isRestaurant && groups.length > 1 && <CategoryChips groups={groups} secId={secId} lang={lang} t={t} />}
           {!isRestaurant && multi && (
             <div className="chips menu-chips">
-              <button aria-pressed={filter === 'all'} className={`tab sm ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>{isRestaurant ? t('fullMenu') : t('allStalls')}</button>
+              <button aria-pressed={filter === 'all'} className={`tab sm ${filter === 'all' ? 'on' : ''}`} onClick={() => pickStall('all')}>{t('allStalls')}</button>
               {data.stalls.map(s => (
-                <button aria-pressed={filter === s.id} key={s.id} className={`tab sm ${filter === s.id ? 'on' : ''}`} onClick={() => setFilter(s.id)}>
+                <button aria-pressed={filter === s.id} key={s.id} className={`tab sm ${filter === s.id ? 'on' : ''}`} onClick={() => pickStall(s.id)}>
                   {s.emoji} {s.name}{s.isOpen ? '' : ` ${t('closedSuffix')}`}
                 </button>
               ))}
             </div>
           )}
-          {items.length === 0 && <div className="empty">{t('noItems')}</div>}
+          {items.length === 0 && (narrowed
+            ? <div className="empty"><p>{t('noMatch')}</p><button onClick={clearFilters}>{t('clearFilters')}</button></div>
+            : <div className="empty">{t('noItems')}</div>)}
           {groups.map(g => (
-          <section key={g.id} id={secId(g)} className="menu-sec" aria-labelledby={`${secId(g)}-h`}>
-            {(groups.length > 1 || g.id !== 'more') && (
-              <SectionHead g={g} id={`${secId(g)}-h`} lang={lang} t={t} />
-            )}
-          <div className="grid g-items">
-            {g.items.map(i => {
-              const s = stallById.get(i.stallId);
-              const paused = c.acceptingOrders === false;
-              const off = paused || !s.isOpen || !i.isAvailable;
-              const q = inCart(i.id);
-              return (
-                <div className={`card item ${off && !paused ? 'off' : ''}`} key={i.id}>
-                  <div className="item-media" style={{ '--h': hueOf(s.id) }} aria-hidden="true">
-                    {i.imageUrl ? <img src={i.imageUrl} alt="" loading="lazy" /> : dishEmoji(i.name, s.emoji)}
-                    <span className={`veg-mark ${i.isVeg ? '' : 'nonveg'}`} title={i.isVeg ? t('veg') : t('nonVeg')} />
-                  </div>
-                  <div className="item-body">
-                    {(() => {
-                      const tx = itemText(i, lang);
-                      return (
-                        <>
-                          <h3 lang={tx.translated ? lang : 'en'}>{tx.name}</h3>
-                          {tx.translated && <div className="small muted en-name">{i.name}</div>}
-                          <p className="desc">{[isRestaurant ? '' : s.name, tx.description].filter(Boolean).join(' · ')}</p>
-                        </>
-                      );
-                    })()}
-                    <div className="item-foot">
-                      <span className="price">{money(i.priceCents, c.currency)}</span>
-                      {off ? (!paused && <span className="pill">{s.isOpen ? t('soldOut') : isRestaurant ? t('notAvailableNow') : t('stallClosed')}</span>)
-                        : hasOptions(i) ? (
-                          <button className="primary add-btn" onClick={() => setPicking(i)} aria-label={t('addItem', { name: itemText(i, lang).name })}>
-                            {t('add')}{q ? ` · ${q}` : ''}</button>
-                        ) : q ? (
-                          <span className="stepper">
-                            <button onClick={() => dec(i.id)} aria-label={t('removeOne', { name: itemText(i, lang).name })}>−</button><b>{q}</b>
-                            <button onClick={() => add(i.id)} aria-label={t('addOne', { name: itemText(i, lang).name })}>+</button>
-                          </span>
-                        ) : <button className="primary add-btn" onClick={() => add(i.id)} aria-label={t('addItem', { name: itemText(i, lang).name })}>{t('add')}</button>}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          </section>
+            <section key={g.id} id={secId(g)} className="menu-sec" aria-labelledby={`${secId(g)}-h`}>
+              {(groups.length > 1 || g.id !== 'more') && <SectionHead g={g} id={`${secId(g)}-h`} lang={lang} t={t} />}
+              <div className={g.auto ? 'st-rail' : 'st-list'}>
+                {g.items.map(i => <StoreItem key={i.id} tile={!!g.auto} {...itemProps(i, g)} />)}
+              </div>
+            </section>
           ))}
-        </section>
+        </div>
 
-        <aside className="grid">
-          <div className="card" id="cart">
-            <h3 className="row" style={{ gap: 8 }}><Icon name="cart" /> {t('yourOrder')}</h3>
-            {lines.length === 0 ? (
-              <div className="empty" style={{ padding: '18px 8px' }}><div style={{ fontSize: 34 }}>🛍️</div>
-                <div className="small">{isRestaurant ? t('emptyRestaurant') : t('emptyCourt')}</div></div>
-            ) : (
-              <>
-                {Object.entries(isRestaurant ? { all: lines } : byStall).map(([sid, ls]) => (
-                  <div key={sid} style={{ marginBottom: 8 }}>
-                    {!isRestaurant && <div className="small muted">{stallById.get(sid).emoji} {stallById.get(sid).name}</div>}
-                    {ls.map(l => <div className="cart-line" key={l.key}><span><b>{l.qty}×</b> <span lang={itemText(l.item, lang).translated ? lang : 'en'}>{itemText(l.item, lang).name}</span>
-                      {l.options && <em className="bl-opts">{l.options}</em>}
-                      {l.choiceIds.length > 0 && <button className="link-btn small" onClick={() => dec(l.key)} aria-label={t('removeOne', { name: itemText(l.item, lang).name })}>−1</button>}</span>
-                      <b>{money(l.unitPriceCents * l.qty, c.currency)}</b></div>)}
-                  </div>
-                ))}
-                <hr />
-                <BillRows b={bill} labels={billLabels(t)} row={(l, v, k) => (k === 'k-total'
-                  ? <div className="cart-total"><span>{l}</span><span>{money(v, c.currency)}</span></div>
-                  : <div className="row between small muted"><span>{l}</span><span>{money(v, c.currency)}</span></div>)} />
-                <form className="form mt" onSubmit={checkout}>
-                  <label>{t('pickupName')}<input value={form.customerName} maxLength={60} required onChange={e => setForm({ ...form, customerName: e.target.value })} /></label>
-                  <label>{t('payment')}
-                    <select value={method} onChange={e => setForm({ ...form, paymentMethod: e.target.value })}>
-                      {methods.map(m => <option key={m} value={m}>{t(METHOD_KEY[m])}</option>)}
+        <OrderPanel open={sheet} onClose={() => setSheet(false)} label={t('yourOrder')} closeLabel={t('backToMenu')}>
+          {lines.length === 0 ? <p className="muted st-none">{isRestaurant ? t('emptyRestaurant') : t('emptyCourt')}</p> : (
+            <>
+              {Object.entries(isRestaurant ? { all: lines } : byStall).map(([sid, ls]) => (
+                <div key={sid} className="st-lines">
+                  {!isRestaurant && <div className="small muted">{stallById.get(sid).name}</div>}
+                  {ls.map(l => {
+                    const name = itemText(l.item, lang).name;
+                    return (
+                      <div className="st-line" key={l.key}>
+                        <span lang={itemText(l.item, lang).translated ? lang : 'en'}>{name}{l.options && <em className="bl-opts">{l.options}</em>}</span>
+                        <span className="st-step">
+                          <button onClick={() => dec(l.key)} aria-label={t('removeOne', { name })}>−</button><b>{l.qty}</b>
+                          <button onClick={() => add(l.key)} aria-label={t('addOne', { name })}>+</button>
+                        </span>
+                        <b className="st-line-p">{money(l.unitPriceCents * l.qty, c.currency)}</b>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+              <div className="st-bill">
+                <BillRows b={bill} labels={billLabels(t)} row={(l, v, k) => (
+                  <div className={k === 'k-total' ? 'cart-total' : 'row between small muted'}><span>{l}</span><span>{money(v, c.currency)}</span></div>)} />
+              </div>
+              <form className="form" onSubmit={checkout}>
+                <label>{t('pickupName')}<input value={form.customerName} maxLength={60} required autoComplete="given-name" onChange={e => setForm({ ...form, customerName: e.target.value })} /></label>
+                <fieldset className="st-pay"><legend>{t('payment')}</legend>
+                  {methods.map(m => (
+                    <label key={m} className={method === m ? 'on' : ''}>
+                      <input type="radio" name="st-method" value={m} checked={method === m} onChange={() => setForm({ ...form, paymentMethod: m })} />{t(METHOD_KEY[m])}</label>
+                  ))}
+                </fieldset>
+                {notifyChannels.length > 0 && (
+                  <label>{t('notifyLabel')}
+                    <select value={notifyChannels.includes(form.notifyChannel) ? form.notifyChannel : 'none'} onChange={e => setForm({ ...form, notifyChannel: e.target.value })}>
+                      <option value="none">{t('notifyNone')}</option>
+                      {notifyChannels.includes('whatsapp') && <option value="whatsapp">{t('notifyWhatsapp')}</option>}
+                      {notifyChannels.includes('sms') && <option value="sms">{t('notifySms')}</option>}
                     </select>
                   </label>
-                  {notifyChannels.length > 0 && (
-                    <label>{t('notifyLabel')}
-                      <select value={notifyChannels.includes(form.notifyChannel) ? form.notifyChannel : 'none'} onChange={e => setForm({ ...form, notifyChannel: e.target.value })}>
-                        <option value="none">{t('notifyNone')}</option>
-                        {notifyChannels.includes('whatsapp') && <option value="whatsapp">{t('notifyWhatsapp')}</option>}
-                        {notifyChannels.includes('sms') && <option value="sms">{t('notifySms')}</option>}
-                      </select>
-                    </label>
-                  )}
-                  {notifyChannels.includes(form.notifyChannel) && (
-                    <label>{t('mobile')}
-                      <input type="tel" inputMode="tel" autoComplete="tel" required maxLength={24} placeholder={`${c.phoneCountryCode || '+91'} 98765 43210`}
-                        value={form.customerPhone} onChange={e => setForm({ ...form, customerPhone: e.target.value })} />
-                      <span className="small muted">{t('mobileHint')}</span>
-                    </label>
-                  )}
+                )}
+                {notifyChannels.includes(form.notifyChannel) && (
+                  <label>{t('mobile')}
+                    <input type="tel" inputMode="tel" autoComplete="tel" required maxLength={24} placeholder={`${c.phoneCountryCode || '+91'} 98765 43210`}
+                      value={form.customerPhone} onChange={e => setForm({ ...form, customerPhone: e.target.value })} />
+                    <span className="small muted">{t('mobileHint')}</span>
+                  </label>
+                )}
+                <div className="st-go">
                   <button className="primary lg" type="submit" disabled={busy}>
                     {method === 'cash' ? t('placeCash', { amount: money(bill.totalCents, c.currency) }) : t('payAmount', { amount: money(bill.totalCents, c.currency) })}
                   </button>
-                </form>
-              </>
-            )}
-          </div>
-
-          {trackedViews.length > 0 && (
-            <div className="card"><h3>{t('myOrders')}</h3>
-              {trackedViews.map(o => (
-                <div key={o.id} style={{ marginBottom: 10 }}>
-                  <div className="row between"><b>#{o.number}</b><span className={`pill ${STATUS_PILL[o.status]}`}>{statusText(o.status)}</span></div>
-                  {['awaiting_payment', 'expired'].includes(o.status) ? (
-                    <>
-                      <div className="small muted">{t('notSent')}</div>
-                      <button className="primary sm mt" onClick={() => payNow(o)}>{t('payNow', { amount: money(o.totalCents, c.currency) })}</button>
-                    </>
-                  ) : o.tickets.map(tk => (
-                    <div className="row between small" key={tk.id}><span>{tk.stallEmoji} {tk.stallName}</span><span className={`pill ${STATUS_PILL[tk.status]}`}>{statusText(tk.status)}</span></div>
-                  ))}
-                  {o.paymentStatus === 'pending' && <div className="small muted">{t('payWhenCollect')}</div>}
                 </div>
-              ))}
-            </div>
+              </form>
+            </>
           )}
-        </aside>
+        </OrderPanel>
       </div>
       <p className="store-foot small muted">
         {!c.whiteLabel && <span>Powered by CourtHub</span>}
         <a href="/login">{t('staffSignIn')}</a>
       </p>
 
-      {count > 0 && (
-        <button className="cart-bar" onClick={() => document.getElementById('cart')?.scrollIntoView({ behavior: 'smooth' })}>
-          <span><Icon name="cart" /> {count === 1 ? t('oneItem') : t('itemsCount', { n: count })}</span><span className="cart-bar-total">{t('viewOrder', { amount: money(bill.totalCents, c.currency) })}
-            {bill.totalCents !== bill.subtotalCents - (bill.discountCents || 0) && <small>{t(bill.packagingCents || bill.serviceChargeCents ? 'inclTaxCharges' : 'inclTax')}</small>}</span>
+      {count > 0 && !sheet && (
+        <button className="cart-bar" onClick={() => setSheet(true)} aria-haspopup="dialog">
+          <span>{count === 1 ? t('oneItem') : t('itemsCount', { n: count })}</span><span className="cart-bar-total">{t('viewOrder', { amount: money(bill.totalCents, c.currency) })}
+            {taxNote && <small>{taxNote}</small>}</span>
         </button>
       )}
 
@@ -340,8 +320,7 @@ export default function Customer({ slug: siteSlug }) {
               </div>
             </div>
           ) : (
-            <div className="card" style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 42 }}>🎉</div>
+            <div className="card st-placed">
               <h2>{t('placedTitle', { n: modal.order.number })}</h2>
               <p className="muted">
                 {modal.order.paymentStatus === 'paid' ? t('paidAmount', { amount: money(modal.order.totalCents, c.currency) })
@@ -349,7 +328,7 @@ export default function Customer({ slug: siteSlug }) {
                 {' '}{isRestaurant ? t('sentKitchen') : modal.order.tickets.length > 1 ? t('sentStalls', { n: modal.order.tickets.length }) : t('sentStall')}
                 {' '}{t('weShow')}
               </p>
-              <button className="primary" onClick={() => setModal(null)}>{t('ok')}</button>
+              <button className="primary lg" onClick={() => setModal(null)}>{t('ok')}</button>
             </div>
           )}
         </div>
@@ -357,7 +336,7 @@ export default function Customer({ slug: siteSlug }) {
       {picking && <OptionPicker item={picking} cur={c.currency} labels={optionLabels(t)} name={itemText(picking, lang).name}
         onClose={() => setPicking(null)}
         onAdd={(ids, n) => { const k = cartKey(picking.id, ids); setCart(x => ({ ...x, [k]: Math.min((x[k] || 0) + n, 20) })); setPicking(null); }} />}
-    </>
+    </div>
   );
 }
 

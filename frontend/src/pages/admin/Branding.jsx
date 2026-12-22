@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app-context.jsx';
 import { useAction, useData } from '../../hooks.js';
-import { api, resizePhoto } from '../../lib.js';
+import { accentShades, api, resizePhoto } from '../../lib.js';
+import { StoreHero } from '../../components/StoreParts.jsx';
 import { Upsell } from '../../features.jsx';
 
 const TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
@@ -16,6 +17,7 @@ export default function Branding() {
   }, [d]);
   if (!d || !st) return <div className="empty">Loading…</div>;
   const whiteLabel = d.plan.whiteLabel;
+  const shades = accentShades(st.color); // the readable version of the colour customers will see
 
   const pickLogo = act(async file => {
     if (!file) return;
@@ -72,7 +74,7 @@ export default function Branding() {
               <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { pickCover(e.target.files[0]); e.target.value = ''; }} /></label>
             {st.cover && <button type="button" className="sm" onClick={removeCover}>Remove cover photo</button>}
           </div>
-          <span className="small muted">Shown across the top of your ordering page. A wide photo of your food or counter works best; it is cropped to 3 : 1.</span>
+          <span className="small muted">Shown across the top of your ordering page. Use a wide photo and keep the main subject in the middle: phones trim the sides.</span>
         </div>
         <label>Brand colour
           <div className="row"><input type="color" value={st.color} onChange={e => setSt({ ...st, color: e.target.value })} /><code className="link">{st.color}</code></div>
@@ -87,15 +89,11 @@ export default function Branding() {
         <button className="primary">Save branding</button>
       </form>
       <div><h3>Preview</h3>
-        <div className="card" style={{ '--accent': st.color }}>
-          {st.cover && <img className="store-cover" src={st.cover} alt="" />}
-          <div className="row between">
-            <h3 className="court-head" style={{ margin: 0 }}>{st.logo && <img src={st.logo} alt="" />}{me.tenant.name}</h3>
-            <span className="small muted">{st.tagline}</span>
-          </div>
+        <div className="card" style={{ '--accent': shades.fill, '--accent-ink': shades.ink }}>
+          <StoreHero as="h3" name={me.tenant.name} tagline={st.tagline} location={me.tenant.location} logo={st.logo} coverUrl={st.cover} />
           <div className="card item mt"><div className="item-body"><h3>Sample item</h3>
             <div className="item-foot"><span className="price">₹199</span>
-              <button type="button" className="primary add-btn" style={{ background: st.color, borderColor: st.color }}>Add</button></div></div></div>
+              <button type="button" className="primary add-btn" style={{ background: shades.fill, borderColor: shades.fill, color: shades.ink }}>Add</button></div></div></div>
           <p className="small muted mt">{whiteLabel ? 'No CourtHub branding is shown to your customers.' : 'Powered by CourtHub'}</p>
         </div>
       </div>

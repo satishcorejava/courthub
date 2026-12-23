@@ -7,8 +7,8 @@ export default function Header() {
   const { me, site, brand, signOut } = useApp();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  // The ordering page opens with the business's own name and logo, so customers get no bar above it (signed-in staff do).
-  const onMenu = /^\/c\/[^/]+\/?$/.test(pathname) || (site?.mode === 'tenant' && pathname === '/');
+  // The ordering and table QR pages open with the business's own name and logo, so customers get no bar above it (signed-in staff do).
+  const onMenu = /^\/[ct]\/[^/]+\/?$/.test(pathname) || (site?.mode === 'tenant' && pathname === '/');
   const u = me?.user;
   const home = site?.mode === 'tenant' || !brand?.slug ? '/' : `/c/${brand.slug}`;
   if (onMenu && !u) return null;

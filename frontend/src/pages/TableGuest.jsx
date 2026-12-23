@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
-import { usePageBrand } from '../app-context.jsx';
+import { useApp, usePageBrand } from '../app-context.jsx';
 import { billLabels, errorText, optionLabels, translator } from '../i18n.js';
-import { cartKey, hasOptions, OptionPicker, orderLine, resolveLine } from '../options.jsx';
-import { BillRows } from '../bill.jsx';
-import { api, dishEmoji, hueOf, itemText, MENU_LANGS, money, store } from '../lib.js';
-import { categoryName, groupByCategory } from '../menuGroups.js';
-import CategoryChips, { SectionHead } from '../components/CategoryChips.jsx';
+import { cartKey, OptionPicker, orderLine, resolveLine } from '../options.jsx';
+import { BillRows, cartBill } from '../bill.jsx';
+import { api, itemText, MENU_LANGS, money, store } from '../lib.js';
+import Icon from '../components/Icon.jsx';
+import StoreMenu, { CartLines } from '../components/StoreMenu.jsx';
+import { LangSelect, OrderPanel, StoreHero, StoreSkeleton } from '../components/StoreParts.jsx';
 
 /**
  * A guest scanned the QR sticker on their table: menu in their language, order straight to this table, see the
- * table's bill, call the waiter or ask for the bill. Payment is taken by the staff.
+ * table's bill, call the waiter or ask for the bill. Payment is taken by the staff. Looks like the ordering page
+ * (Customer.jsx) and shares its parts.
  */
 export default function TableGuest() {
   const { token } = useParams();
+  const { toast } = useApp();
   const [info, setInfo] = useState(null);
   const [court, setCourt] = useState(null);
   const [error, setError] = useState(null);
@@ -21,14 +24,14 @@ export default function TableGuest() {
     || (navigator.languages || []).map(l => l.slice(0, 2).toLowerCase()).find(l => MENU_LANGS[l]) || 'en');
   const [cart, setCart] = useState(() => store.get(`ch.tcart.${token}`, {}));
   const [picking, setPicking] = useState(null); // item whose size and add-ons are being chosen
-  const [filter, setFilter] = useState('all');
-  const [view, setView] = useState('menu'); // menu | cart | bill
-  const [notice, setNotice] = useState('');
+  const [view, setView] = useState('menu'); // menu | bill
+  const [sheet, setSheet] = useState(false); // phones: the order sheet is open
   const [busy, setBusy] = useState(false);
+  const at = `/public/tables/${encodeURIComponent(token)}`;
 
   const load = useCallback(async () => {
     try {
-      const d = await api(`/public/tables/${encodeURIComponent(token)}`);
+      const d = await api(at);
       setInfo(d);
       setError(null);
       return d;
@@ -36,15 +39,17 @@ export default function TableGuest() {
       setError(e);
       return null;
     }
-  }, [token]);
+  }, [at]);
+  const slug = info?.slug;
+  // The table's menu (channel "table").
+  const loadMenu = useCallback(() => slug && api(`/public/courts/${encodeURIComponent(slug)}?channel=table`).then(setCourt).catch(setError), [slug]);
+  useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    // The table's menu (channel "table"); sections with serving hours come and go, so look again every few minutes.
-    let slug = null;
-    const menu = () => slug && api(`/public/courts/${encodeURIComponent(slug)}?channel=table`).then(setCourt).catch(setError);
-    load().then(d => { slug = d?.slug; menu(); });
-    const i = setInterval(() => { if (!document.hidden) menu(); }, 300000);
+    loadMenu();
+    // Sections with serving hours come and go, so look again every few minutes.
+    const i = setInterval(() => { if (!document.hidden) loadMenu(); }, 300000);
     return () => clearInterval(i);
-  }, [load]);
+  }, [loadMenu]);
   // Keep the bill and the call status fresh while the page is open.
   useEffect(() => {
     const i = setInterval(() => { if (!document.hidden) load(); }, 10000);
@@ -54,172 +59,138 @@ export default function TableGuest() {
   const biz = court?.court; // the business; court also holds stalls and items
   usePageBrand(biz && { slug: biz.slug, name: biz.name, logo: biz.logo, color: biz.color, whiteLabel: biz.whiteLabel });
 
+  const byId = useMemo(() => Object.fromEntries((court?.items || []).map(i => [i.id, i])), [court]);
+  const lines = Object.entries(cart).map(([k, qty]) => resolveLine(k, qty, byId)).filter(l => l && l.ok && l.qty > 0);
+  const count = lines.reduce((n, l) => n + l.qty, 0);
+  useEffect(() => { if (!count) setSheet(false); }, [count]);
+
   const offered = ['en', ...(biz?.menuLanguages || [])];
   const lang = offered.includes(langPick) ? langPick : 'en';
   const t = translator(lang);
-  const items = court?.items || [];
-  const byId = useMemo(() => Object.fromEntries(items.map(i => [i.id, i])), [items]);
-  const lines = Object.entries(cart).map(([k, qty]) => resolveLine(k, qty, byId)).filter(l => l && l.ok && l.qty > 0);
-  const cartCount = lines.reduce((n, l) => n + l.qty, 0);
-  const cartTotal = lines.reduce((s, l) => s + l.qty * l.unitPriceCents, 0);
-  const inCart = id => lines.reduce((a, l) => a + (l.item.id === id ? l.qty : 0), 0);
-
-  if (error && !info) return <div className="card empty">{errorText(t, error)}</div>;
-  if (!info || !court) return <div className="empty">Loading…</div>;
+  if (error && (!info || !court)) return <div className="card empty">{errorText(translator(langPick), error)}</div>;
+  if (!info || !court) return <StoreSkeleton />;
 
   const cur = biz.currency;
-  const stallOpen = Object.fromEntries(court.stalls.map(s => [s.id, s.isOpen]));
-  const shown = items.filter(i => filter === 'all' || i.stallId === filter);
-  const groups = groupByCategory(shown, court.categories);
-  const secId = g => `tmenu-${g.id}`;
-  const perStall = court.court?.businessType !== 'restaurant';
-  const bumpKey = (k, n) => setCart(c => ({ ...c, [k]: Math.max(0, Math.min(20, (c[k] || 0) + n)) }));
-  const bump = (item, n) => (hasOptions(item) && n > 0 ? setPicking(item) : bumpKey(item.id, n));
-  const flash = msg => { setNotice(msg); setTimeout(() => setNotice(''), 6000); };
+  const paused = info.acceptingOrders === false;
+  const bump = (k, n) => setCart(c => {
+    const next = { ...c, [k]: Math.min(20, (c[k] || 0) + n) };
+    if (next[k] <= 0) delete next[k];
+    return next;
+  });
+  const add = k => bump(k, 1);
+  const dec = k => bump(k, -1);
+  const mine = cartBill(biz, lines, { serviceCharge: true }); // what this order adds, worked out as a dine-in bill
+  const taxNote = mine.totalCents !== mine.subtotalCents && t(mine.serviceChargeCents ? 'inclTaxCharges' : 'inclTax');
+  const show = v => { setView(v); window.scrollTo(0, 0); };
 
   const send = async () => {
     setBusy(true);
     try {
-      const r = await api(`/public/tables/${encodeURIComponent(token)}/order`, { method: 'POST',
-        body: { items: lines.map(orderLine) } });
+      const r = await api(`${at}/order`, { method: 'POST', body: { items: lines.map(orderLine) } });
       setCart({});
-      setView('bill');
-      flash(r.confirm ? t('tSentConfirm') : t('tSent'));
+      setSheet(false);
+      show('bill');
+      toast(r.confirm ? t('tSentConfirm') : t('tSent'));
       await load();
     } catch (e) {
-      flash(errorText(t, e));
+      if (e.code === 'ITEM_UNAVAILABLE') loadMenu();
+      toast(errorText(t, e), true);
     } finally { setBusy(false); }
   };
   const call = async kind => {
     try {
-      await api(`/public/tables/${encodeURIComponent(token)}/call`, { method: 'POST', body: { kind } });
-      flash(kind === 'bill' ? t('tBillComing') : t('tWaiterComing'));
+      await api(`${at}/call`, { method: 'POST', body: { kind } });
       await load();
-    } catch (e) { flash(errorText(t, e)); }
+    } catch (e) { toast(errorText(t, e), true); }
   };
 
   const bill = info.bill;
-  const roundStatus = l => (l.held ? t('tToConfirm') : l.status === 'collected' ? t('tServed') : t(`status_${l.status}`));
+  const stateOf = l => (l.held ? t('tToConfirm') : l.status === 'collected' ? t('tServed') : t(`status_${l.status}`));
+  const pill = l => <span className={`pill ${l.held ? 'warn' : ['ready', 'collected'].includes(l.status) ? 'ok' : ''}`}>{stateOf(l)}</span>;
+  const priced = bill?.lines.some(l => !l.held); // the totals leave out rounds the staff have not confirmed yet
   const rounds = [];
   for (const l of bill?.lines || []) {
     let r = rounds.find(x => x.round === l.round);
     if (!r) rounds.push(r = { round: l.round, lines: [] });
     r.lines.push(l);
   }
+  const called = info.callKind === 'waiter' ? t('tWaiterComing') : info.callKind === 'bill' ? t('tBillComing') : '';
 
   return (
-    <div className="tguest" lang={lang}>
-      <div className="tg-head">
-        <div className="court-head">{biz.logo && <img src={biz.logo} alt="" />}
-          <div><h2 style={{ margin: 0 }}>{biz.name}</h2>
-            <p className="tagline">{t('tTable', { label: info.table.label })}{info.table.area && ` · ${info.table.area}`}</p></div>
-        </div>
-        {offered.length > 1 && (
-          <div className="lang-switch" role="group" aria-label={t('language')}>
-            {offered.map(l => (
-              <button key={l} lang={l} className={`tab sm ${lang === l ? 'on' : ''}`} aria-pressed={lang === l}
-                onClick={() => { setLangPick(l); store.set('ch.lang', l); }}>{MENU_LANGS[l].native}</button>
-            ))}
+    <div className="store" lang={lang}>
+      <StoreHero name={biz.name} logo={biz.logo} coverUrl={biz.coverUrl}
+        tagline={<b className="st-table">{t('tTable', { label: info.table.label })}{info.table.area && ` · ${info.table.area}`}</b>}>
+        {offered.length > 1 && <LangSelect langs={offered} lang={lang} onChange={l => { setLangPick(l); store.set('ch.lang', l); }} label={t('language')} />}
+      </StoreHero>
+      <div className="layout">
+        <div className="st-main">
+          <div className="st-calls">
+            <button onClick={() => call('waiter')} className={info.callKind === 'waiter' ? 'on' : ''}><Icon name="bell" />{t('tCallWaiter')}</button>
+            <button onClick={() => call('bill')} disabled={!bill} className={info.callKind === 'bill' ? 'on' : ''}><Icon name="orders" />{t('tAskBill')}</button>
           </div>
-        )}
-        <div className="tg-calls">
-          <button onClick={() => call('waiter')} className={info.callKind === 'waiter' ? 'on' : ''}>🙋 {t('tCallWaiter')}</button>
-          <button onClick={() => call('bill')} disabled={!bill} className={info.callKind === 'bill' ? 'on' : ''}>🧾 {t('tAskBill')}</button>
-        </div>
-      </div>
+          <p className="st-called" role="status">{called}</p>
+          {paused && <div className="banner warn"><span><b>{t('pausedTitle')}</b></span></div>}
 
-      {notice && <div className="banner info" role="status"><span>{notice}</span></div>}
-      {info.acceptingOrders === false && <div className="banner warn"><span><b>{t('pausedTitle')}</b></span></div>}
+          <div className="st-views" role="group" aria-label={t('tTable', { label: info.table.label })}>
+            <button aria-pressed={view === 'menu'} className={view === 'menu' ? 'on' : ''} onClick={() => show('menu')}>{t('fullMenu')}</button>
+            <button aria-pressed={view === 'bill'} className={view === 'bill' ? 'on' : ''} onClick={() => show('bill')}>
+              <span>{t('tYourBill')}{priced && <> · <b>{money(bill.totalCents, cur)}</b></>}</span></button>
+          </div>
 
-      <div className="tg-tabs" role="tablist">
-        <button role="tab" aria-selected={view === 'menu'} className={view === 'menu' ? 'on' : ''} onClick={() => setView('menu')}>{t('fullMenu')}</button>
-        <button role="tab" aria-selected={view === 'bill'} className={view === 'bill' ? 'on' : ''} onClick={() => setView('bill')}>
-          {t('tYourBill')}{bill ? ` · ${money(bill.totalCents, cur)}` : ''}</button>
-      </div>
+          {/* Kept while the bill shows, so a search or a picked stall is still there on the way back. */}
+          <div hidden={view !== 'menu'}>
+            <StoreMenu data={court} lang={lang} t={t} paused={paused}
+              cart={{ qtyOf: id => lines.reduce((a, l) => a + (l.item.id === id ? l.qty : 0), 0), onAdd: add, onDec: dec, onPick: setPicking }} />
+          </div>
 
-      {view === 'menu' && (
-        <>
-          {!perStall && groups.length > 1 && <CategoryChips groups={groups} secId={secId} lang={lang} t={t} />}
-          {perStall && court.stalls.length > 1 && (
-            <div className="chips menu-chips">
-              <button aria-pressed={filter === 'all'} className={`tab sm ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>{t('fullMenu')}</button>
-              {court.stalls.map(s => <button aria-pressed={filter === s.id} key={s.id} className={`tab sm ${filter === s.id ? 'on' : ''}`} onClick={() => setFilter(s.id)}>{s.emoji} {s.name}</button>)}
+          {view === 'bill' && (!bill || rounds.length === 0 ? <div className="empty">{t('tNothingYet')}</div> : (
+            <div className="st-tbill">
+              {rounds.map(r => {
+                const same = r.lines.every(l => stateOf(l) === stateOf(r.lines[0]));
+                return (
+                  <section key={r.round}>
+                    <h2>{t('tRound', { n: r.round })} {same && pill(r.lines[0])}</h2>
+                    {r.lines.map((l, i) => (
+                      <div key={i} className="st-bline"><span>{l.qty} × {l.name}{l.options && <em className="bl-opts">{l.options}</em>}</span>
+                        {!same && pill(l)}<b>{money(l.qty * l.unitPriceCents, cur)}</b></div>
+                    ))}
+                  </section>
+                );
+              })}
+              {priced && <div className="st-bill">
+                <BillRows b={bill} labels={billLabels(t)} row={(l, v, k) => (
+                  <div className={k === 'k-total' ? 'cart-total' : 'row between small muted'}><span>{l}</span><span>{money(v, cur)}</span></div>)} />
+              </div>}
+              <p className="small muted">{t('tPayStaff')}</p>
             </div>
-          )}
-          {shown.length === 0 && <p className="muted">{t('noItems')}</p>}
-          {groups.map(g => (
-          <section key={g.id} id={secId(g)} className="menu-sec" aria-labelledby={`${secId(g)}-h`}>
-            {(groups.length > 1 || g.id !== 'more') && (
-              <SectionHead g={g} id={`${secId(g)}-h`} lang={lang} t={t} />
-            )}
-          <div className="tg-items">
-            {g.items.map(i => {
-              const tx = itemText(i, lang);
-              const can = i.isAvailable && stallOpen[i.stallId];
-              return (
-                <div key={i.id} className={`tg-item ${can ? '' : 'off'}`}>
-                  <div className="tg-pic" style={{ '--h': hueOf(i.stallId) }}>
-                    {i.imageUrl ? <img src={i.imageUrl} alt="" loading="lazy" /> : <span aria-hidden="true">{dishEmoji(i.name)}</span>}
-                  </div>
-                  <div className="tg-text">
-                    <b><i className={`veg-dot ${i.isVeg ? 'veg' : 'nonveg'}`} aria-label={i.isVeg ? t('veg') : t('nonVeg')} /> {tx.name}</b>
-                    {tx.description && <span className="small muted">{tx.description}</span>}
-                    <span className="tg-price">{money(i.priceCents, cur)}</span>
-                  </div>
-                  {!can ? <span className="small muted">{i.isAvailable ? t('stallClosed') : t('soldOut')}</span>
-                    : hasOptions(i) ? <button className="primary sm" onClick={() => setPicking(i)}>{t('add')}{inCart(i.id) ? ` · ${inCart(i.id)}` : ''}</button>
-                    : cart[i.id] ? (
-                      <div className="stepper">
-                        <button onClick={() => bump(i, -1)} aria-label={t('removeOne', { name: tx.name })}>−</button>
-                        <b>{cart[i.id]}</b>
-                        <button onClick={() => bump(i, 1)} aria-label={t('addOne', { name: tx.name })}>+</button>
-                      </div>
-                    ) : <button className="primary sm" onClick={() => bump(i, 1)}>{t('add')}</button>}
-                </div>
-              );
-            })}
-          </div>
-          </section>
           ))}
-        </>
-      )}
+        </div>
 
-      {view === 'bill' && (
-        <div className="card tg-bill">
-          <h3>{t('tYourBill')}</h3>
-          {!bill || rounds.length === 0 ? <p className="muted">{t('tNothingYet')}</p> : (
+        <OrderPanel open={sheet} onClose={() => setSheet(false)} label={t('yourOrder')} closeLabel={t('backToMenu')}>
+          {lines.length === 0 ? <p className="muted st-none">{t(biz.businessType === 'restaurant' ? 'emptyRestaurant' : 'emptyCourt')}</p> : (
             <>
-              {rounds.map(r => (
-                <div key={r.round} className="round">
-                  <b className="small">{t('tRound', { n: r.round })}</b>
-                  {r.lines.map((l, i) => (
-                    <div key={i} className="bl"><span>{l.qty} × {l.name}{l.options && <em className="bl-opts">{l.options}</em>} <span className={`pill ${l.held ? 'warn' : ''}`}>{roundStatus(l)}</span></span>
-                      <span className="num">{money(l.qty * l.unitPriceCents, cur)}</span></div>
-                  ))}
-                </div>
-              ))}
-              <div className="bill-totals">
-                <BillRows b={bill} labels={billLabels(t)} row={(l, v, k) => <div className={`row between ${k === 'k-total' ? 'total' : k === 'k-incl' ? 'small muted' : ''}`}>
-                  <span>{l}</span><span>{money(v, cur)}</span></div>} />
+              <CartLines lines={lines} data={court} lang={lang} t={t} onAdd={add} onDec={dec} />
+              <div className="st-bill">
+                <BillRows b={mine} labels={billLabels(t)} row={(l, v, k) => (
+                  <div className={k === 'k-total' ? 'cart-total' : 'row between small muted'}><span>{l}</span><span>{money(v, cur)}</span></div>)} />
               </div>
               <p className="small muted">{t('tPayStaff')}</p>
+              <div className="st-go">
+                <button className="primary lg" disabled={busy || paused} onClick={send}>{t('tSend')} · {money(mine.totalCents, cur)}</button>
+              </div>
             </>
           )}
-        </div>
-      )}
+        </OrderPanel>
+      </div>
 
-      {cartCount > 0 && (
-        <div className="tg-cartbar">
-          <div className="tg-cartlines">
-            {lines.map(l => <span key={l.key}>{l.qty} × {itemText(l.item, lang).name}{l.options && ` (${l.options})`}
-              {l.choiceIds.length > 0 && <button className="link-btn" onClick={() => bumpKey(l.key, -1)} aria-label={t('removeOne', { name: itemText(l.item, lang).name })}>−1</button>}</span>)}
-          </div>
-          <button className="primary" disabled={busy || info.acceptingOrders === false} onClick={send}>
-            {t('tSend')} · {money(cartTotal, cur)}</button>
-        </div>
+      {count > 0 && !sheet && (
+        <button className="cart-bar" onClick={() => setSheet(true)} aria-haspopup="dialog">
+          <span>{count === 1 ? t('oneItem') : t('itemsCount', { n: count })}</span><span className="cart-bar-total">{t('viewOrder', { amount: money(mine.totalCents, cur) })}
+            {taxNote && <small>{taxNote}</small>}</span>
+        </button>
       )}
       {picking && <OptionPicker item={picking} cur={cur} labels={optionLabels(t)} name={itemText(picking, lang).name}
-        onClose={() => setPicking(null)} onAdd={(ids, n) => { bumpKey(cartKey(picking.id, ids), n); setPicking(null); }} />}
+        onClose={() => setPicking(null)} onAdd={(ids, n) => { bump(cartKey(picking.id, ids), n); setPicking(null); }} />}
     </div>
   );
 }

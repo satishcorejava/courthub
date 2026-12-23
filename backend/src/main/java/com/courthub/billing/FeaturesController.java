@@ -31,8 +31,11 @@ public class FeaturesController {
   private final JdbcClient jdbc;
   private final AddOns addOns;
   private final Limits limits;
+  private final PlatformLog log;
 
-  public FeaturesController(Features features, TenantService tenants, OrderService orders, JdbcClient jdbc, AddOns addOns, Limits limits) {
+  public FeaturesController(Features features, TenantService tenants, OrderService orders, JdbcClient jdbc, AddOns addOns, Limits limits,
+                            PlatformLog log) {
+    this.log = log;
     this.limits = limits;
     this.addOns = addOns;
     this.features = features;
@@ -127,6 +130,18 @@ public class FeaturesController {
     return obj("features", features.all(), "matrix", features.matrix(), "requests", features.openRequests());
   }
 
+  /** Every business against every feature: {features, tenants: [{id, name, planName, status, on: {feature: {source, until}}}]}. */
+  @GetMapping("/api/platform/entitlements")
+  public Map<String, Object> entitlements(HttpServletRequest req) {
+    Auth.require(req, "platform_admin");
+    var on = features.entitlements();
+    var rows = com.courthub.common.Rows.camel(jdbc.sql("""
+        SELECT t.id, t.name, t.slug, t.status, t.business_type, t.plan_id, p.name AS plan_name FROM tenants t JOIN plans p ON p.id = t.plan_id
+        ORDER BY lower(t.name)""").query().listOfRows());
+    rows.forEach(r -> r.put("on", on.getOrDefault((UUID) r.get("id"), Map.of())));
+    return obj("features", features.all(), "tenants", rows, "requests", features.openRequests());
+  }
+
   private TenantRow business(String id) {
     UUID tid = OrderService.parseUuid(id);
     TenantRow t = tid == null ? null : tenants.byId(tid).orElse(null);
@@ -151,7 +166,10 @@ public class FeaturesController {
                                     HttpServletRequest req) {
     var cu = Auth.require(req, "platform_admin");
     TenantRow t = business(id);
-    features.grant(t, key, Check.body(body), cu.user().email());
+    Map<String, Object> b = Check.body(body);
+    features.grant(t, key, b, cu.user().email());
+    log.add("entitlement", t, features.feature(key).name() + ("paid".equals(b.get("kind")) ? " on, paid for " + b.get("months") + " month(s)"
+        : " on, free " + (b.get("until") == null || String.valueOf(b.get("until")).isBlank() ? "with no end date" : "until " + b.get("until"))), cu.user().email());
     orders.menuChanged(t.id()); // open menus and staff screens pick it up
     return platformView(t);
   }
@@ -163,7 +181,9 @@ public class FeaturesController {
     var cu = Auth.require(req, "platform_admin");
     TenantRow t = business(id);
     Object reason = body == null ? null : body.get("reason");
-    features.stop(t, key, reason == null ? "" : Check.str(reason, "Reason", 200, true), cu.user().email());
+    String why = reason == null ? "" : Check.str(reason, "Reason", 200, true).trim();
+    features.stop(t, key, why, cu.user().email());
+    log.add("entitlement", t, features.feature(key).name() + " stopped" + (why.isEmpty() ? "" : " (" + why + ")"), cu.user().email());
     orders.menuChanged(t.id());
     return platformView(t);
   }
@@ -175,6 +195,7 @@ public class FeaturesController {
     var cu = Auth.require(req, "platform_admin");
     TenantRow t = business(id);
     addOns.sendLink(t, key, Check.body(body), cu.user().email());
+    log.add("entitlement", t, "payment link sent for " + features.feature(key).name(), cu.user().email());
     return platformView(t);
   }
 
@@ -183,6 +204,7 @@ public class FeaturesController {
     var cu = Auth.require(req, "platform_admin");
     TenantRow t = business(id);
     addOns.cancelLink(t, paymentId, cu.user().email());
+    log.add("entitlement", t, "payment link cancelled", cu.user().email());
     return platformView(t);
   }
 }

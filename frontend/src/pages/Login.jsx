@@ -35,7 +35,7 @@ export default function Login() {
     <form className="card form auth" onSubmit={submit}>
       <h2>Staff sign in</h2>
       <p className="small muted">
-        {site?.mode === 'tenant' ? `For ${site.brand.name} staff.` : 'For platform admins, business owners and kitchen staff.'} Customers don't need an account.
+        {site?.mode === 'tenant' ? `For ${site.brand.name} staff.` : 'For business owners and their staff.'} Customers don't need an account.
       </p>
       <label>Email<input type="email" autoComplete="username" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
       <label>Password<input type="password" autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>

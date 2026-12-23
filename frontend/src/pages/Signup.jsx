@@ -3,7 +3,6 @@ import { Navigate, useNavigate, useParams } from 'react-router';
 import { useApp } from '../app-context.jsx';
 import { api, money } from '../lib.js';
 
-const PLANS_FOR = { restaurant: ['solo', 'enterprise'], food_court: ['basic', 'pro', 'enterprise'] };
 const DEFAULT_PLAN = { restaurant: 'solo', food_court: 'pro' };
 const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
@@ -34,14 +33,16 @@ export default function Signup() {
   if (!info) return <div className="empty">Loading…</div>;
 
   const isR = f.businessType === 'restaurant';
-  const plans = info.plans.filter(p => PLANS_FOR[f.businessType].includes(p.id));
+  const plans = info.plans.filter(p => p.audience === 'all' || p.audience === f.businessType);
+  // The usual choice may have been taken off sale: then the first plan on offer.
+  const planId = plans.some(p => p.id === f.planId) ? f.planId : plans[0]?.id;
   const set = patch => setF(x => ({ ...x, ...patch }));
 
   const submit = async e => {
     e.preventDefault();
     setBusy(true);
     try {
-      await api('/signup', { method: 'POST', body: f });
+      await api('/signup', { method: 'POST', body: { ...f, planId } });
       await refreshMe();
       toast(`Welcome! Your ${info.trialDays}-day free trial has started.`);
       navigate('/staff/dash');
@@ -81,7 +82,7 @@ export default function Signup() {
           <div className="grid g-kpi">
             {plans.map(p => (
               <label className="choice" key={p.id}>
-                <input type="radio" name="planId" checked={f.planId === p.id} onChange={() => set({ planId: p.id })} />
+                <input type="radio" name="planId" checked={planId === p.id} onChange={() => set({ planId: p.id })} />
                 <b>{p.name}</b> · {money(p.priceCents, p.currency)}/month
                 <ul className="small">{p.features.map(x => <li key={x}>{x}</li>)}</ul>
               </label>

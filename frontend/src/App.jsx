@@ -11,18 +11,20 @@ import TableGuest from './pages/TableGuest.jsx';
 import BookTable, { MyBooking } from './pages/BookTable.jsx';
 import Signup from './pages/Signup.jsx';
 import { Forgot, Reset, Verify } from './pages/Account.jsx';
+import Console from './pages/console/Console.jsx';
 import { ReauthHost } from './twofactor.jsx';
 
 export default function App() {
   const { site } = useApp();
   const path = useLocation().pathname;
   const kiosk = path.startsWith('/staff/kiosk') || path === '/kiosk' || path.startsWith('/kiosk/');
-  if (!site) return <><Header /><main><div className="empty">Loading…</div></main></>;
+  const console_ = path === '/console' || path.startsWith('/console/'); // the platform console has its own bar and sign-in
+  if (!site) return <>{!console_ && <Header />}<main><div className="empty">Loading…</div></main></>;
   // On a business's own web address its ordering page is the home page.
   const home = site.mode === 'tenant' ? <Customer slug={site.brand.slug} /> : <Landing />;
   return (
     <>
-      {!kiosk && <Header />}
+      {!kiosk && !console_ && <Header />}
       <main>
         <Routes>
           <Route path="/" element={home} />
@@ -40,6 +42,7 @@ export default function App() {
           <Route path="/forgot" element={<Forgot />} />
           <Route path="/reset/:token" element={<Reset />} />
           <Route path="/verify/:token" element={<Verify />} />
+          <Route path="/console/*" element={<Console />} />
           <Route path="/staff/*" element={<Staff />} />
           <Route path="*" element={<div className="card empty">Page not found. <a href="/">Go home</a></div>} />
         </Routes>

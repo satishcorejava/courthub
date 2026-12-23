@@ -29,6 +29,8 @@ export async function api(path, { method = 'GET', body, retried = false } = {}) 
       const ok = await reauth().then(() => true, () => false);
       if (ok) return api(path, { method, body, retried: true });
     }
+    // Any page can hear that the session is over (the console goes back to its sign-in).
+    if (data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new CustomEvent('courthub:signed-out', { detail: err.message }));
     throw err;
   }
   return data;

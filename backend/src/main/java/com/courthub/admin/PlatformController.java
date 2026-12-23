@@ -39,10 +39,15 @@ public class PlatformController {
   private final com.courthub.billing.BillingService billing;
   private final com.courthub.email.Mailer mailer;
   private final com.courthub.billing.Features features;
+  private final com.courthub.billing.PlatformLog log;
+  private final com.courthub.auth.TokenService tokens;
 
   public PlatformController(JdbcClient jdbc, TenantService tenants, TenantCreator creator, OrderService orders,
                             com.courthub.billing.BillingService billing, com.courthub.email.Mailer mailer,
-                            com.courthub.billing.Features features) {
+                            com.courthub.billing.Features features, com.courthub.billing.PlatformLog log,
+                            com.courthub.auth.TokenService tokens) {
+    this.log = log;
+    this.tokens = tokens;
     this.features = features;
     this.billing = billing;
     this.mailer = mailer;
@@ -53,7 +58,7 @@ public class PlatformController {
   }
 
   private List<Map<String, Object>> plans() {
-    return camel(jdbc.sql("SELECT id, name, price_cents, currency, max_stalls, notifications, white_label, features FROM plans ORDER BY sort")
+    return camel(jdbc.sql("SELECT id, name, price_cents, currency, max_stalls, notifications, white_label, features, on_sale, audience FROM plans ORDER BY sort")
         .query().listOfRows());
   }
 
@@ -100,30 +105,117 @@ public class PlatformController {
         "tenants", rows, "plans", plans(), "requests", requests);
   }
 
-  /** Onboard a business. Until email arrives (phase 3) the platform admin sets the owner's first password. */
+  private TenantRow business(String id) {
+    UUID tid = OrderService.parseUuid(id);
+    TenantRow t = tid == null ? null : tenants.byId(tid).orElse(null);
+    if (t == null) throw ApiException.notFound("Business");
+    return t;
+  }
+
+  /** One business: details, plan and billing, its managers' accounts, payments and what the platform changed. */
+  @GetMapping("/tenants/{id}")
+  public Map<String, Object> one(@PathVariable String id, HttpServletRequest req) {
+    Auth.require(req, "platform_admin");
+    return detail(business(id));
+  }
+
+  private Map<String, Object> detail(TenantRow t) {
+    Map<String, Object> out = new java.util.LinkedHashMap<>(tenants.tenantOut(t));
+    out.put("signupSource", t.signupSource());
+    out.put("currentPeriodEnd", t.currentPeriodEnd());
+    out.putAll(camel(jdbc.sql("""
+        SELECT (SELECT COUNT(*) FROM orders WHERE tenant_id = :id) AS order_count,
+               (SELECT COUNT(*) FROM orders WHERE tenant_id = :id AND created_at > now() - interval '30 days') AS orders_30d,
+               (SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE tenant_id = :id AND payment_status IN ('pending','paid')) AS gmv_cents,
+               (SELECT MAX(created_at) FROM orders WHERE tenant_id = :id) AS last_order_at""").param("id", t.id()).query().singleRow()));
+    return obj("tenant", out, "billing", billing.state(t), "plans", plans(),
+        "managers", camel(jdbc.sql("""
+            SELECT id, name, email, is_active, email_verified_at IS NOT NULL AS email_verified, created_at FROM users
+            WHERE tenant_id = ? AND role = 'court_admin' ORDER BY created_at""").param(t.id()).query().listOfRows()),
+        "invoices", camel(jdbc.sql("""
+            SELECT i.payment_id, i.plan_id, f.name AS feature_name, i.months, i.amount_cents, i.currency, i.paid_at
+            FROM billing_invoices i LEFT JOIN features f ON f.key = i.feature WHERE i.tenant_id = ? ORDER BY i.paid_at DESC LIMIT 24""")
+            .param(t.id()).query().listOfRows()),
+        "activity", log.recent(null, t.id(), 30));
+  }
+
+  /** Emails a manager a link to choose a new password. The platform never sees or sets one. */
+  @PostMapping("/tenants/{id}/managers/{userId}/sign-in-link")
+  public Map<String, Object> signInLink(@PathVariable String id, @PathVariable String userId, HttpServletRequest req) {
+    var cu = Auth.require(req, "platform_admin");
+    TenantRow t = business(id);
+    UUID uid = OrderService.parseUuid(userId);
+    var u = uid == null ? null : jdbc.sql("SELECT * FROM users WHERE id = ? AND tenant_id = ? AND role = 'court_admin' AND is_active")
+        .params(uid, t.id()).query(com.courthub.auth.UserRow.class).optional().orElse(null);
+    if (u == null) throw ApiException.notFound("Manager");
+    tokens.revoke(u.id(), "reset_password");
+    String token = tokens.create(u.id(), "reset_password", java.time.Duration.ofHours(1));
+    mailer.send("reset_password", u.email(), obj("name", u.name(), "link", mailer.link("reset/" + token)), t.id(), null);
+    log.add("business", t, "password link sent to " + u.email(), cu.user().email());
+    return detail(t);
+  }
+
+  /** The platform's change log: ?kind= and ?limit= (at most 500). */
+  @GetMapping("/activity")
+  public Map<String, Object> activity(@org.springframework.web.bind.annotation.RequestParam(required = false) String kind,
+                                      @org.springframework.web.bind.annotation.RequestParam(defaultValue = "100") int limit, HttpServletRequest req) {
+    Auth.require(req, "platform_admin");
+    String k = kind == null || kind.isBlank() ? null : Check.oneOf(kind, "Kind", com.courthub.billing.PlatformLog.KINDS);
+    return obj("activity", log.recent(k, null, Math.max(1, Math.min(limit, 500))));
+  }
+
+  /** Onboard a business. With no adminPassword the owner is emailed a link to choose their own (valid 7 days). */
   @PostMapping("/tenants")
   @ResponseStatus(HttpStatus.CREATED)
+  @Transactional
   public Map<String, Object> create(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
-    Auth.require(req, "platform_admin");
-    var created = creator.create(Check.body(body), "platform", 0);
-    return obj("tenant", tenants.tenantOut(created.tenant()));
+    var cu = Auth.require(req, "platform_admin");
+    Map<String, Object> b = Check.body(body);
+    int trial = b.get("trialDays") == null ? 0 : Check.integer(b.get("trialDays"), "Trial days", 0, 365);
+    var created = creator.create(b, "platform", trial);
+    TenantRow t = created.tenant();
+    boolean invited = b.get("adminPassword") == null || "".equals(b.get("adminPassword"));
+    if (invited) {
+      String token = tokens.create(created.user().id(), "reset_password", java.time.Duration.ofDays(7));
+      mailer.send("account_ready", created.user().email(), obj("name", created.user().name(), "tenantName", t.name(), "role", "owner",
+          "link", mailer.link("reset/" + token)), t.id(), null);
+    }
+    log.add("business", t, "added on the " + planName(t.planId()) + " plan" + (trial > 0 ? " with a " + trial + "-day trial" : ""), cu.user().email());
+    return obj("tenant", tenants.tenantOut(t), "invited", invited);
   }
 
   @PatchMapping("/tenants/{id}")
   @Transactional
   public Map<String, Object> update(@PathVariable String id, @RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
-    Auth.require(req, "platform_admin");
-    UUID tid = OrderService.parseUuid(id);
-    TenantRow t = tid == null ? null : tenants.byId(tid).orElse(null);
-    if (t == null) throw ApiException.notFound("Business");
+    String by = Auth.require(req, "platform_admin").user().email();
+    TenantRow t = business(id);
     Map<String, Object> b = Check.body(body);
+    if (b.containsKey("name") || b.containsKey("location")) {
+      String name = b.containsKey("name") ? Check.str(b.get("name"), "Business name", 80).trim() : t.name();
+      String location = b.containsKey("location") ? Check.str(b.get("location"), "Location", 120, true).trim() : t.location();
+      if (name.isEmpty()) throw ApiException.bad("Enter the business name");
+      if (!name.equals(t.name()) || !location.equals(t.location())) {
+        jdbc.sql("UPDATE tenants SET name = ?, location = ? WHERE id = ?").params(name, location, t.id()).update();
+        log.add("business", t, name.equals(t.name()) ? "location changed to " + (location.isEmpty() ? "(empty)" : location) : "renamed to " + name, by);
+        orders.menuChanged(t.id());
+      }
+    }
     if (b.containsKey("planId")) {
       String planId = Check.oneOf(b.get("planId"), "Plan", jdbc.sql("SELECT id FROM plans").query(String.class).list());
-      billing.changePlan(t, planId); // also moves a live Razorpay subscription to the new price
+      if (!planId.equals(t.planId())) {
+        billing.changePlan(t, planId); // also moves a live Razorpay subscription to the new price
+        log.add("business", t, "plan changed from " + planName(t.planId()) + " to " + planName(planId), by);
+        orders.menuChanged(t.id());
+      }
     }
     if (b.containsKey("status")) {
-      jdbc.sql("UPDATE tenants SET status = ? WHERE id = ?").params(Check.oneOf(b.get("status"), "Status", List.of("active", "suspended")), t.id()).update();
-      orders.menuChanged(t.id());
+      String status = Check.oneOf(b.get("status"), "Status", List.of("active", "suspended"));
+      String reason = Check.str(b.get("reason"), "Reason", 200, true).trim();
+      if (!status.equals(t.status())) {
+        jdbc.sql("UPDATE tenants SET status = ? WHERE id = ?").params(status, t.id()).update();
+        log.add("business", t, ("suspended".equals(status) ? "suspended" : "reactivated") + (reason.isEmpty() ? "" : " (" + reason + ")"), by);
+        orders.menuChanged(t.id());
+      }
     }
     if (b.containsKey("extendTrialDays")) {
       int days = Check.integer(b.get("extendTrialDays"), "Days", 1, 365);
@@ -133,8 +225,13 @@ public class PlatformController {
           UPDATE tenants SET trial_ends_at = ?, billing_updated_at = now(),
             billing_status = CASE WHEN billing_status IN ('authenticated','active','past_due') THEN billing_status ELSE 'trialing' END
           WHERE id = ?""").params(from.plusDays(days), t.id()).update();
+      log.add("business", t, "trial extended by " + days + " days", by);
     }
     return obj("tenant", tenants.tenantOut(tenants.byId(t.id()).orElseThrow()));
+  }
+
+  private String planName(String id) {
+    return jdbc.sql("SELECT name FROM plans WHERE id = ?").param(id).query(String.class).single();
   }
 
   /** Recent emails. With the development mailer the text is included, so links (reset, confirm) can be followed. */

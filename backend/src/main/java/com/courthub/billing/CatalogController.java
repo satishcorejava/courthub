@@ -10,11 +10,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Platform only: edit plans and add-ons, and set one business's usage limits. */
@@ -47,6 +50,19 @@ public class CatalogController {
   public Map<String, Object> savePlan(@PathVariable String id, @RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
     var cu = Auth.require(req, "platform_admin");
     return catalog.savePlan(id, body, cu.user().email());
+  }
+
+  @PostMapping("/api/platform/plans")
+  @ResponseStatus(HttpStatus.CREATED)
+  public Map<String, Object> createPlan(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
+    var cu = Auth.require(req, "platform_admin");
+    return catalog.createPlan(body, cu.user().email());
+  }
+
+  @DeleteMapping("/api/platform/plans/{id}")
+  public Map<String, Object> deletePlan(@PathVariable String id, HttpServletRequest req) {
+    var cu = Auth.require(req, "platform_admin");
+    return catalog.deletePlan(id, cu.user().email());
   }
 
   @PutMapping("/api/platform/features/{key}")

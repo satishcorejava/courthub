@@ -30,81 +30,88 @@ export function RequestsCard({ requests, onOpen }) {
   );
 }
 
-/** One business's features: where each comes from, and switching add-ons on (paid or free) and off. */
-export default function BusinessFeatures({ tenantId, focus, onClose, onChanged }) {
+/**
+ * One business's entitlements and limits: where each feature comes from, and switching add-ons on (paid or free) and off.
+ * {focus} brings one feature into view; with {edit} its Enable form is open. {onLoad} hears the loaded data.
+ */
+export function FeaturesPanel({ tenantId, focus, edit, onChanged, onLoad }) {
   const [d, , error, setD] = useData(`/platform/tenants/${tenantId}/features`);
-  const [editing, setEditing] = useState(focus || null); // feature key whose Enable form is open
+  const [editing, setEditing] = useState((edit && focus) || null); // feature key whose Enable form is open
   const [stopping, setStopping] = useState(null);
   const [history, setHistory] = useState(null);
+  const loaded = !!d;
+  useEffect(() => { if (focus && loaded) document.getElementById(`pf-${focus}`)?.scrollIntoView({ block: 'center' }); }, [focus, loaded]);
+  useEffect(() => { if (d) onLoad?.(d); }, [d, onLoad]);
+  const done = next => { setD(next); setEditing(null); setStopping(null); onChanged(); };
+  const cur = d?.tenant.currency || 'INR';
+  if (error) return <div className="banner bad">{error.message}</div>;
+  if (!d) return <div className="empty">Loading…</div>;
+  return (
+    <>
+      <UsageLimits d={d} onChange={usage => { setD({ ...d, usage }); onChanged(); }} />
+      <ul className="pf-list">
+        {d.features.map(f => {
+          const [label, pill] = SOURCE[f.source];
+          return (
+            <li key={f.key} id={`pf-${f.key}`} className={`pf-row ${f.on ? 'on' : ''} ${editing === f.key ? 'open' : ''}`}>
+              <div className="pf-head">
+                <span className="pf-icon" aria-hidden="true">{f.icon}</span>
+                <div className="grow">
+                  <b>{f.name}</b>
+                  <div className="small muted">
+                    {f.source === 'plan' ? `Part of ${d.tenant.plan.name}`
+                      : f.paidFrom ? <>{f.note || 'Free'} to {day(f.paidFrom)}, then paid until {day(f.until)}</>
+                      : f.on ? <>{f.grace ? `Ran out ${day(f.until)} · on till ${day(f.graceUntil)}` : f.until ? `Until ${day(f.until)}` : 'No end date'}{f.note ? ` · ${f.note}` : ''}{f.reference ? ` · ${f.reference}` : ''}</>
+                        : `${money(f.priceCents, cur)}/mo`}
+                    {f.requestedAt && <span className="pill warn pf-asked">Asked {ago(f.requestedAt)}</span>}
+                  </div>
+                </div>
+                <span className={`pill ${pill}`}>{label}</span>
+                {f.source !== 'plan' && (
+                  <div className="row nowrap pf-actions">
+                    {f.history?.length > 0 && (
+                      <button className="sm ghost" aria-label={`History of ${f.name}`} aria-expanded={history === f.key} onClick={() => setHistory(history === f.key ? null : f.key)}>History</button>
+                    )}
+                    {f.on && <button className="sm" aria-label={`Stop ${f.name}`} onClick={() => { setStopping(f.key); setEditing(null); }}>Stop</button>}
+                    <button className={`sm ${f.on ? '' : 'primary'}`} aria-label={`${f.on ? 'Extend' : 'Enable'} ${f.name}`} aria-expanded={editing === f.key}
+                      onClick={() => { setEditing(editing === f.key ? null : f.key); setStopping(null); }}>{f.on ? 'Extend' : 'Enable'}</button>
+                  </div>
+                )}
+              </div>
+              <WaitingLinks d={d} f={f} onDone={done} />
+              {editing === f.key && <EnableForm d={d} tenant={d.tenant} f={f} onDone={done} onCancel={() => setEditing(null)} />}
+              {stopping === f.key && <StopForm tenant={d.tenant} f={f} onDone={done} onCancel={() => setStopping(null)} />}
+              {history === f.key && <History list={f.history} cur={cur} />}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** The same in a side panel, for one business. */
+export default function BusinessFeatures({ tenantId, focus, edit, onClose, onChanged }) {
+  const [d, setD] = useState(null);
   const closeRef = useRef(null);
   useEffect(() => { closeRef.current?.focus(); }, []);
-  // Opened from a request: bring that feature's form into view.
-  useEffect(() => {
-    if (focus && d) document.querySelector('.pf-row.open')?.scrollIntoView({ block: 'center' });
-  }, [focus, d]);
   useEffect(() => {
     const onKey = e => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-
-  const done = next => { setD(next); setEditing(null); setStopping(null); onChanged(); };
-  const cur = d?.tenant.currency || 'INR';
-  const extras = d?.features.filter(f => f.source !== 'plan') || [];
-  const monthly = extras.filter(f => f.source === 'paid').length;
-
+  const paid = d?.features.filter(f => f.source === 'paid').length || 0;
   return (
     <div className="modal drawer" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="card pf-drawer" role="dialog" aria-modal="true" aria-labelledby="pf-h">
         <div className="row between nowrap">
           <div>
-            <h2 id="pf-h">{d ? d.tenant.name : 'Features'}</h2>
-            {d && <p className="small muted">{d.tenant.plan.name} · {money(d.tenant.plan.priceCents, cur)}/mo
-              {monthly > 0 && ` · ${monthly} paid add-on${monthly > 1 ? 's' : ''}`}</p>}
+            <h2 id="pf-h">{d ? d.tenant.name : 'Entitlements'}</h2>
+            {d && <p className="small muted">{d.tenant.plan.name} · {money(d.tenant.plan.priceCents, d.tenant.currency)}/mo{paid > 0 && ` · ${paid} paid add-on${paid > 1 ? 's' : ''}`}</p>}
           </div>
           <button ref={closeRef} className="sm" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        {error && <div className="banner bad">{error.message}</div>}
-        {d && <UsageLimits d={d} onChange={usage => { setD({ ...d, usage }); onChanged(); }} />}
-        {!d ? <div className="empty">Loading…</div> : (
-          <ul className="pf-list">
-            {d.features.map(f => {
-              const [label, pill] = SOURCE[f.source];
-              return (
-                <li key={f.key} className={`pf-row ${f.on ? 'on' : ''} ${editing === f.key ? 'open' : ''}`}>
-                  <div className="pf-head">
-                    <span className="pf-icon" aria-hidden="true">{f.icon}</span>
-                    <div className="grow">
-                      <b>{f.name}</b>
-                      <div className="small muted">
-                        {f.source === 'plan' ? `Part of ${d.tenant.plan.name}`
-                          : f.paidFrom ? <>{f.note || 'Free'} to {day(f.paidFrom)}, then paid until {day(f.until)}</>
-                          : f.on ? <>{f.grace ? `Ran out ${day(f.until)} · on till ${day(f.graceUntil)}` : f.until ? `Until ${day(f.until)}` : 'No end date'}{f.note ? ` · ${f.note}` : ''}{f.reference ? ` · ${f.reference}` : ''}</>
-                            : `${money(f.priceCents, cur)}/mo`}
-                        {f.requestedAt && <span className="pill warn pf-asked">Asked {ago(f.requestedAt)}</span>}
-                      </div>
-                    </div>
-                    <span className={`pill ${pill}`}>{label}</span>
-                    {f.source !== 'plan' && (
-                      <div className="row nowrap pf-actions">
-                        {f.history?.length > 0 && (
-                          <button className="sm ghost" aria-label={`History of ${f.name}`} aria-expanded={history === f.key} onClick={() => setHistory(history === f.key ? null : f.key)}>History</button>
-                        )}
-                        {f.on && <button className="sm" aria-label={`Stop ${f.name}`} onClick={() => { setStopping(f.key); setEditing(null); }}>Stop</button>}
-                        <button className={`sm ${f.on ? '' : 'primary'}`} aria-label={`${f.on ? 'Extend' : 'Enable'} ${f.name}`} aria-expanded={editing === f.key}
-                          onClick={() => { setEditing(editing === f.key ? null : f.key); setStopping(null); }}>{f.on ? 'Extend' : 'Enable'}</button>
-                      </div>
-                    )}
-                  </div>
-                  <WaitingLinks d={d} f={f} onDone={done} />
-                  {editing === f.key && <EnableForm d={d} tenant={d.tenant} f={f} onDone={done} onCancel={() => setEditing(null)} />}
-                  {stopping === f.key && <StopForm tenant={d.tenant} f={f} onDone={done} onCancel={() => setStopping(null)} />}
-                  {history === f.key && <History list={f.history} cur={cur} />}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <FeaturesPanel tenantId={tenantId} focus={focus} edit={edit} onChanged={onChanged} onLoad={setD} />
       </div>
     </div>
   );

@@ -33,8 +33,10 @@ public class Catalog {
   private final Features features;
   private final Limits limits;
   private final OrderService orders;
+  private final PlatformLog log;
 
-  public Catalog(JdbcClient jdbc, Features features, Limits limits, OrderService orders) {
+  public Catalog(JdbcClient jdbc, Features features, Limits limits, OrderService orders, PlatformLog log) {
+    this.log = log;
     this.jdbc = jdbc;
     this.features = features;
     this.limits = limits;
@@ -45,7 +47,7 @@ public class Catalog {
   public Map<String, Object> view() {
     List<Map<String, Object>> plans = new ArrayList<>();
     for (Map<String, Object> p : camel(jdbc.sql("""
-        SELECT p.id, p.name, p.price_cents, p.currency, p.max_stalls, p.max_staff, p.max_tables, p.max_items, p.max_messages, p.features AS bullets, p.sort,
+        SELECT p.id, p.name, p.price_cents, p.currency, p.max_stalls, p.max_staff, p.max_tables, p.max_items, p.max_messages, p.features AS bullets, p.sort, p.on_sale, p.audience,
                (SELECT COUNT(*) FROM tenants t WHERE t.plan_id = p.id) AS businesses,
                (SELECT COUNT(*) FROM tenants t WHERE t.plan_id = p.id AND t.billing_status IN ('authenticated', 'active', 'past_due')) AS subscribed
         FROM plans p ORDER BY p.sort""").query().listOfRows())) {
@@ -62,12 +64,17 @@ public class Catalog {
         FROM features f ORDER BY f.sort""").query().listOfRows());
     List<Map<String, Object>> kinds = Limits.KINDS.stream().map(k -> obj("key", k.key(), "label", k.label())).toList();
     return obj("plans", plans, "features", addOns, "limitKinds", kinds,
-        "history", camel(jdbc.sql("SELECT kind, ref, summary, changed_by, changed_at FROM catalog_changes ORDER BY changed_at DESC LIMIT 40").query().listOfRows()));
+        "history", camel(jdbc.sql("SELECT kind, ref, summary, changed_by, changed_at FROM catalog_changes WHERE kind IN ('plan', 'feature', 'limit') ORDER BY changed_at DESC LIMIT 40")
+            .query().listOfRows()));
   }
 
   // ---------------------------------------------------------------- plans
 
-  record PlanEdit(String name, long priceCents, Map<String, Integer> limits, List<String> bullets, Set<String> includes, boolean keep) {}
+  record PlanEdit(String name, long priceCents, Map<String, Integer> limits, List<String> bullets, Set<String> includes, boolean keep,
+                  Boolean onSale, String audience) {}
+
+  /** Who a plan is offered to at sign-up. */
+  private static final Map<String, String> AUDIENCES = Map.of("all", "every business", "restaurant", "restaurants", "food_court", "food courts");
 
   private static final Map<String, String> LIMIT_FIELDS = Map.of("stalls", "maxStalls", "staff", "maxStaff", "tables", "maxTables",
       "items", "maxItems", "messages", "maxMessages");
@@ -96,7 +103,9 @@ public class Catalog {
       for (Object o : l) includes.add(Check.oneOf(o, "Add-on", keys));
     }
     boolean keep = b.get("keepForExisting") == null || Check.bool(b.get("keepForExisting"), "keepForExisting");
-    return new PlanEdit(name, price, lim, bullets, includes, keep);
+    Boolean onSale = b.get("onSale") == null ? null : Check.bool(b.get("onSale"), "On sale");
+    String audience = b.get("audience") == null ? null : Check.oneOf(b.get("audience"), "Who it is for", AUDIENCES.keySet());
+    return new PlanEdit(name, price, lim, bullets, includes, keep, onSale, audience);
   }
 
   private Map<String, Object> planRow(String id) {
@@ -144,6 +153,11 @@ public class Catalog {
     List<String> losing = before.stream().filter(k -> !e.includes().contains(k)).toList();
     List<String> gaining = e.includes().stream().filter(k -> !before.contains(k)).toList();
     List<TenantRow> businesses = on(id);
+    boolean wasOnSale = Boolean.TRUE.equals(p.get("on_sale"));
+    boolean onSale = e.onSale() == null ? wasOnSale : e.onSale();
+    String audience = e.audience() == null ? (String) p.get("audience") : e.audience();
+    sameName(e.name(), id);
+    if (wasOnSale && !onSale) keepOneOnSale(id);
     int kept = 0;
     if (e.keep()) {
       for (String key : losing) {
@@ -157,18 +171,13 @@ public class Catalog {
       }
     }
     Integer stalls = e.limits().get("stalls");
-    String bullets;
-    try {
-      bullets = JSON.writeValueAsString(e.bullets());
-    } catch (Exception ex) {
-      throw new IllegalStateException(ex);
-    }
+    String bullets = json(e.bullets());
     jdbc.sql("""
         UPDATE plans SET name = ?, price_cents = ?, max_stalls = ?, max_staff = ?, max_tables = ?, max_items = ?, max_messages = ?,
-          features = ?::jsonb, notifications = ?, white_label = ? WHERE id = ?""")
+          features = ?::jsonb, notifications = ?, white_label = ?, on_sale = ?, audience = ? WHERE id = ?""")
         .params(e.name(), e.priceCents(), stalls == null ? Limits.UNLIMITED_STALLS : stalls, e.limits().get("staff"), e.limits().get("tables"),
             e.limits().get("items"), e.limits().get("messages"), bullets, e.includes().contains(Features.NOTIFICATIONS),
-            e.includes().contains(Features.WHITE_LABEL), id).update();
+            e.includes().contains(Features.WHITE_LABEL), onSale, audience, id).update();
     jdbc.sql("DELETE FROM plan_features WHERE plan_id = ?").param(id).update();
     for (String k : e.includes()) jdbc.sql("INSERT INTO plan_features (plan_id, feature) VALUES (?, ?)").params(id, k).update();
 
@@ -186,8 +195,68 @@ public class Catalog {
     if (!losing.isEmpty()) what.add("no longer includes " + String.join(", ", losing.stream().map(this::name).toList())
         + (e.keep() ? " (kept free for " + kept + " business" + (kept == 1 ? "" : "es") + " already on it)" : ""));
     if (!Objects.equals(String.valueOf(p.get("features")).replace(" ", ""), bullets.replace(" ", ""))) what.add("plan card text edited");
-    if (!what.isEmpty()) log("plan", id, e.name() + ": " + String.join("; ", what), by);
+    if (wasOnSale != onSale) what.add(onSale ? "back on sale" : "taken off sale");
+    if (!Objects.equals(p.get("audience"), audience)) what.add("now offered to " + AUDIENCES.get(audience));
+    if (!what.isEmpty()) log.add("plan", id, e.name() + ": " + String.join("; ", what), by);
     businesses.forEach(t -> orders.menuChanged(t.id())); // open screens pick up what changed
+    return view();
+  }
+
+  private static String json(Object o) {
+    try {
+      return JSON.writeValueAsString(o);
+    } catch (Exception ex) {
+      throw new IllegalStateException(ex);
+    }
+  }
+
+  private void sameName(String name, String exceptId) {
+    if (!jdbc.sql("SELECT 1 FROM plans WHERE lower(name) = lower(?) AND id <> ?").params(name, exceptId).query().listOfRows().isEmpty()) {
+      throw ApiException.conflict("Another plan is already called " + name, "NAME_TAKEN");
+    }
+  }
+
+  /** Sign-up needs something to offer. */
+  private void keepOneOnSale(String exceptId) {
+    if (jdbc.sql("SELECT COUNT(*) FROM plans WHERE on_sale AND id <> ?").param(exceptId).query(Integer.class).single() == 0) {
+      throw ApiException.conflict("At least one plan must stay on sale", "LAST_PLAN");
+    }
+  }
+
+  /** Adds a plan (same fields as saving one). It starts off sale unless onSale is true, so it can be checked first. */
+  @Transactional
+  public Map<String, Object> createPlan(Map<String, Object> body, String by) {
+    PlanEdit e = read(Check.body(body));
+    sameName(e.name(), "");
+    String base = e.name().toLowerCase().replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+    if (base.isEmpty()) base = "plan";
+    String id = base;
+    for (int n = 2; !jdbc.sql("SELECT 1 FROM plans WHERE id = ?").param(id).query().listOfRows().isEmpty(); n++) id = base + "-" + n;
+    Integer stalls = e.limits().get("stalls");
+    boolean onSale = Boolean.TRUE.equals(e.onSale());
+    jdbc.sql("""
+        INSERT INTO plans (id, name, price_cents, max_stalls, max_staff, max_tables, max_items, max_messages, features, notifications, white_label,
+          on_sale, audience, sort)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM plans))""")
+        .params(id, e.name(), e.priceCents(), stalls == null ? Limits.UNLIMITED_STALLS : stalls, e.limits().get("staff"), e.limits().get("tables"),
+            e.limits().get("items"), e.limits().get("messages"), json(e.bullets()), e.includes().contains(Features.NOTIFICATIONS),
+            e.includes().contains(Features.WHITE_LABEL), onSale, e.audience() == null ? "all" : e.audience()).update();
+    for (String k : e.includes()) jdbc.sql("INSERT INTO plan_features (plan_id, feature) VALUES (?, ?)").params(id, k).update();
+    log.add("plan", id, e.name() + ": new plan, " + e.priceCents() / 100 + " a month" + (onSale ? ", on sale" : ", not on sale yet"), by);
+    return view();
+  }
+
+  /** Deletes a plan nobody uses or has ever paid for. Anything else is taken off sale instead. */
+  @Transactional
+  public Map<String, Object> deletePlan(String id, String by) {
+    Map<String, Object> p = planRow(id);
+    boolean used = jdbc.sql("""
+        SELECT EXISTS (SELECT 1 FROM tenants WHERE plan_id = :id OR subscription_plan_id = :id)
+            OR EXISTS (SELECT 1 FROM billing_invoices WHERE plan_id = :id)""").param("id", id).query(Boolean.class).single();
+    if (used) throw ApiException.conflict(p.get("name") + " is used by a business or on past invoices. Take it off sale instead.", "PLAN_IN_USE");
+    keepOneOnSale(id);
+    jdbc.sql("DELETE FROM plans WHERE id = ?").param(id).update();
+    log.add("plan", id, p.get("name") + ": plan deleted", by);
     return view();
   }
 
@@ -224,12 +293,7 @@ public class Catalog {
     if (!icon.isEmpty() && !f.icon().equals(icon)) what.add("icon " + icon);
     if (f.priceCents() != price) what.add("price " + f.priceCents() / 100 + " → " + price / 100 + " a month");
     if (f.sold() != onSale) what.add(onSale ? "back on sale" : "taken off sale");
-    if (!what.isEmpty()) log("feature", key, name + ": " + String.join("; ", what), by);
+    if (!what.isEmpty()) log.add("feature", key, name + ": " + String.join("; ", what), by);
     return view();
-  }
-
-  private void log(String kind, String ref, String summary, String by) {
-    jdbc.sql("INSERT INTO catalog_changes (id, kind, ref, summary, changed_by) VALUES (?, ?, ?, ?, ?)")
-        .params(UUID.randomUUID(), kind, ref, summary, by).update();
   }
 }

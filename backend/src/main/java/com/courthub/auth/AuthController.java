@@ -105,6 +105,8 @@ public class AuthController {
     }
     boolean ok = passwords.matches(pw, u == null ? dummyHash : u.passwordHash());
     TenantRow site = Auth.site(req);
+    // The platform console's own sign-in only takes platform owners; anyone else gets the usual answer, which gives nothing away.
+    if ("console".equals(b.get("area")) && !platform) throw new ApiException(401, "Wrong email or password", "BAD_CREDENTIALS");
     if (!ok || u == null || !Boolean.TRUE.equals(u.isActive()) || (site != null && !site.id().equals(u.tenantId()))) {
       if (!ok && platform && Boolean.TRUE.equals(u.isActive())) guard.failed(u);
       throw new ApiException(401, "Wrong email or password", "BAD_CREDENTIALS");

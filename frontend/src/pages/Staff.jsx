@@ -8,7 +8,6 @@ import Counter, { Kiosk } from './Counter.jsx';
 import Floor from './Floor.jsx';
 import Reservations from './Reservations.jsx';
 import Tables from './admin/Tables.jsx';
-import Platform from './Platform.jsx';
 import Dashboard from './admin/Dashboard.jsx';
 import Stalls from './admin/Stalls.jsx';
 import Menu from './admin/Menu.jsx';
@@ -20,7 +19,6 @@ import Payments from './admin/Payments.jsx';
 import Alerts from './admin/Alerts.jsx';
 import Billing from './admin/Billing.jsx';
 import { ChangePassword, VerifyBanner } from './Account.jsx';
-import { MfaSetup } from '../twofactor.jsx';
 import { has, Upsell } from '../features.jsx';
 
 function SettingsAndAccount() {
@@ -139,7 +137,7 @@ function StaffScreens() {
   const kiosk = useLocation().pathname.startsWith('/staff/kiosk');
   if (me === undefined) return <div className="empty">Loading…</div>;
   if (!me) return <Navigate to="/login" replace />;
-  if (me.user.role === 'platform_admin') return me.user.mfaEnabled ? <Platform /> : <MfaSetup />;
+  if (me.user.role === 'platform_admin') return <Navigate to="/console" replace />;
   // Kiosk mode: the counter full screen, for owners and cashiers.
   if (kiosk) return ['court_admin', 'cashier'].includes(me.user.role) ? <Kiosk /> : <Navigate to="/staff" replace />;
   if (me.user.role === 'court_admin') return <AdminShell />;

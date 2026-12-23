@@ -49,6 +49,7 @@ The original all-in-one Node prototype was removed from the repository; it is ke
 | — | Customer store redesign: top panel in the business's colour or cover photo, menu as a list with photos on the right, search (any menu language) and Veg only, order sheet on phones, live order progress at the top. Shared parts in `components/StoreParts.jsx`, also used by the Branding preview | Done |
 | — | Table QR page in the same design: table number in the top panel, waiter and bill calls, menu or bill, order sheet to review before sending. The menu and cart lines are shared with the store in `components/StoreMenu.jsx` | Done |
 | — | Staff app for phones, tablets and computers: sidebar, slim rail or bottom bar (`components/StaffNav.jsx`), tables that turn into cards when narrow (`components/TableWrap.jsx`), menu items as a list, one-hand counter and kitchen on phones | Done |
+| — | Platform console at `/console` (V23): its own sign-in that accepts only platform owners, then two-factor. Businesses (search, filters, one page each: plan, trial, entitlements, limits, managers, suspend with a reason), an entitlements grid of every business against every feature, plans that can be created, copied, taken off sale or deleted, add-ons, team, emails, and a log of every change. New owners are emailed a link to choose their password (`pages/console/`) | Done |
 
 ## Run it (development)
 
@@ -68,6 +69,8 @@ $env:Path = "D:\Hotel\.tools\apache-maven-3.9.9\bin;$env:Path"
 2. **Gateway:** `cd D:\Hotel\bff; npm start` → http://localhost:4000 (serves the built React app)
 3. **React during development:** `cd D:\Hotel\frontend; npm run dev` → http://localhost:5173 (hot reload, `/api` goes to the gateway).
    For the gateway to serve it instead: `npm run build`.
+
+The platform team signs in at http://localhost:4000/console; businesses and their staff at http://localhost:4000/login.
 
 Demo sign-ins (password `demo1234`): `platform@courthub.test`, `admin@metromall.test`,
 `burgerbarn@metromall.test`, `admin@techpark.test`, `owner@sindus.test`. Sindu's own address: http://sindus.localhost:4000

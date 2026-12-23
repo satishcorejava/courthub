@@ -20,7 +20,7 @@ public class TenantCreator {
   private static final Pattern SLUG = Pattern.compile("^[a-z0-9]+(-[a-z0-9]+)*$");
   // Web addresses that would clash with the app's own pages or look official.
   private static final Set<String> RESERVED = Set.of("admin", "api", "app", "www", "platform", "signup", "sign-up", "login", "staff",
-      "board", "courthub", "support", "help", "billing", "static", "assets", "mail", "test", "demo", "root", "system", "c");
+      "board", "courthub", "support", "help", "billing", "static", "assets", "mail", "test", "demo", "root", "system", "c", "console");
 
   private final JdbcClient jdbc;
   private final PasswordEncoder passwords;
@@ -46,13 +46,16 @@ public class TenantCreator {
   public Created create(Map<String, Object> b, String source, int trialDays) {
     String name = Check.str(b.get("name"), "Business name", 80);
     String slug = checkSlug(b.get("slug"));
-    List<String> planIds = jdbc.sql("SELECT id FROM plans").query(String.class).list();
+    List<String> planIds = jdbc.sql("SELECT id FROM plans" + ("self".equals(source) ? " WHERE on_sale" : "")).query(String.class).list();
     String planId = Check.oneOf(b.get("planId"), "Plan", planIds);
     String type = Check.oneOf(b.getOrDefault("businessType", "food_court"), "Business type", List.of("food_court", "restaurant"));
     String location = Check.str(b.get("location"), "Location", 120, true);
     String email = Check.email(b.get("adminEmail"));
     String adminName = Check.str(b.get("adminName"), "Your name", 80);
-    String hash = passwords.encode(com.courthub.auth.PasswordPolicy.check(b.get("adminPassword"), "court_admin", email));
+    // The platform can leave the password out: the owner is emailed a link to choose their own (see PlatformController).
+    boolean invite = "platform".equals(source) && (b.get("adminPassword") == null || "".equals(b.get("adminPassword")));
+    String hash = passwords.encode(invite ? UUID.randomUUID() + "-unusable"
+        : com.courthub.auth.PasswordPolicy.check(b.get("adminPassword"), "court_admin", email));
     if (!jdbc.sql("SELECT 1 FROM users WHERE lower(email) = ?").param(email).query().listOfRows().isEmpty()) {
       throw ApiException.conflict("That email is already registered. Sign in instead.", "EMAIL_TAKEN");
     }

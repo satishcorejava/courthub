@@ -28,8 +28,11 @@ public class PlatformOwners {
   private final TokenService tokens;
   private final Mailer mailer;
   private final TwoFactor twoFactor;
+  private final com.courthub.billing.PlatformLog log;
 
-  public PlatformOwners(JdbcClient jdbc, PasswordEncoder passwords, TokenService tokens, Mailer mailer, TwoFactor twoFactor) {
+  public PlatformOwners(JdbcClient jdbc, PasswordEncoder passwords, TokenService tokens, Mailer mailer, TwoFactor twoFactor,
+                        com.courthub.billing.PlatformLog log) {
+    this.log = log;
     this.twoFactor = twoFactor;
     this.jdbc = jdbc;
     this.passwords = passwords;
@@ -121,11 +124,12 @@ public class PlatformOwners {
         .orElseThrow(() -> ApiException.notFound("Platform owner"));
   }
 
-  /** Emails every other active platform owner about a change. */
+  /** Logs a change to the team and emails every other active platform owner about it. */
   public void tellOthers(UUID about, String who, String what, String by) {
+    log.add("team", about.toString(), who + " " + what, by);
     record O(String email, String name) {}
     for (O o : jdbc.sql("SELECT email, name FROM users WHERE role = 'platform_admin' AND is_active AND id <> ?").param(about).query(O.class).list()) {
-      mailer.send("platform_owner_changed", o.email(), obj("name", o.name(), "who", who, "what", what, "by", by, "link", mailer.link("staff")), null, null);
+      mailer.send("platform_owner_changed", o.email(), obj("name", o.name(), "who", who, "what", what, "by", by, "link", mailer.link("console/team")), null, null);
     }
   }
 }

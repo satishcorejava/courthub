@@ -1,28 +1,27 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useApp } from '../app-context.jsx';
 import { useAction, useData } from '../hooks.js';
-import { ago, api, money } from '../lib.js';
+import { api, money } from '../lib.js';
 
 const LIMITS = [['maxStalls', 'stalls', 'Stalls or stations'], ['maxStaff', 'staff', 'Staff accounts'], ['maxTables', 'tables', 'Tables'],
   ['maxItems', 'items', 'Menu items'], ['maxMessages', 'messages', 'SMS / WhatsApp a month']];
 const lim = v => (v == null ? 'No limit' : Number(v).toLocaleString());
 
-/** The platform's editor: every plan side by side (price, limits, add-ons included), each add-on, and the change log. */
-export default function PlatformCatalog() {
+const FOR = { all: 'Everyone', restaurant: 'Restaurants', food_court: 'Food courts' };
+
+/** Every plan side by side: price, limits and add-ons included. Plans are added, edited, taken off sale or deleted here. */
+export function Plans() {
   const [d, , error, setD] = useData('/platform/catalog');
-  const [plan, setPlan] = useState(null); // plan being edited
-  const [feature, setFeature] = useState(null); // add-on key being edited
+  const [plan, setPlan] = useState(null); // plan being edited, or { isNew }
   if (error) return <div className="card empty">{error.message}</div>;
   if (!d) return <div className="empty">Loading…</div>;
   const inr = c => money(Number(c), 'INR');
-
   return (
     <>
       <section className="card" aria-labelledby="cat-plans-h">
-        <div className="row between">
-          <div><h3 id="cat-plans-h">Plans</h3>
-            <p className="small muted">What each plan costs, allows and includes. Editing shows who is affected before anything is saved.</p></div>
-        </div>
+        <div className="row between"><div><h3 id="cat-plans-h">Compare plans</h3>
+          <p className="small muted">Editing shows who is affected before anything is saved.</p></div>
+          <button className="primary" onClick={() => setPlan({ isNew: true })}>New plan</button></div>
         <div className="tablewrap"><table className="cat-matrix">
           <thead>
             <tr><th scope="col"><span className="sr-only">What</span></th>
@@ -30,6 +29,7 @@ export default function PlatformCatalog() {
                 <th key={p.id} scope="col">
                   <div className="cat-plan-h"><b>{p.name}</b><span className="small muted">{inr(p.priceCents)}/mo</span>
                     <span className="small muted">{p.businesses} business{p.businesses === 1 ? '' : 'es'}</span>
+                    <span className={`pill ${p.onSale ? 'ok' : 'warn'}`}>{p.onSale ? 'On sale' : 'Off sale'}</span>
                     <button className="sm" aria-label={`Edit the ${p.name} plan`} onClick={() => setPlan(p)}>Edit</button></div>
                 </th>
               ))}</tr>
@@ -38,6 +38,7 @@ export default function PlatformCatalog() {
             {LIMITS.map(([field, , label]) => (
               <tr key={field}><th scope="row">{label}</th>{d.plans.map(p => <td key={p.id} className="num">{lim(p[field])}</td>)}</tr>
             ))}
+            <tr><th scope="row">Offered to</th>{d.plans.map(p => <td key={p.id}>{FOR[p.audience]}</td>)}</tr>
             <tr className="cat-group"><th scope="row" colSpan={d.plans.length + 1}>Add-ons included</th></tr>
             {d.features.map(f => (
               <tr key={f.key}><th scope="row"><span aria-hidden="true">{f.icon}</span> {f.name}</th>
@@ -49,9 +50,21 @@ export default function PlatformCatalog() {
           </tbody>
         </table></div>
       </section>
+      {plan && <PlanEditor plan={plan} d={d} onClose={() => setPlan(null)} onSaved={next => { setD(next); setPlan(null); }} />}
+    </>
+  );
+}
 
-      <section className="card mt" aria-labelledby="cat-addons-h">
-        <h3 id="cat-addons-h">Add-ons</h3>
+/** Each add-on: name, description, price and whether it is on sale. */
+export function AddOns() {
+  const [d, , error, setD] = useData('/platform/catalog');
+  const [feature, setFeature] = useState(null); // add-on key being edited
+  if (error) return <div className="card empty">{error.message}</div>;
+  if (!d) return <div className="empty">Loading…</div>;
+  const inr = c => money(Number(c), 'INR');
+  return (
+      <section className="card" aria-labelledby="cat-addons-h">
+        <h3 id="cat-addons-h" className="sr-only">Add-ons</h3>
         <p className="small muted">A new price applies to new trials, payments and links. Time already paid for is not changed. Taking an add-on off sale hides it from businesses that don't have it; those that do keep it and can renew.</p>
         <ul className="cat-addons">
           {d.features.map(f => (
@@ -68,21 +81,6 @@ export default function PlatformCatalog() {
           ))}
         </ul>
       </section>
-
-      <section className="card mt" aria-labelledby="cat-log-h">
-        <h3 id="cat-log-h">Change log</h3>
-        {d.history.length === 0 ? <p className="small muted">No changes yet.</p> : (
-          <ul className="cat-log">
-            {d.history.map((h, i) => (
-              <li key={i}><span className={`pill ${h.kind === 'plan' ? 'info' : h.kind === 'limit' ? 'warn' : ''}`}>{h.kind === 'limit' ? 'Business limit' : h.kind === 'plan' ? 'Plan' : 'Add-on'}</span>
-                <span className="grow">{h.summary}</span><span className="small muted">{h.changedBy} · {ago(h.changedAt)}</span></li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {plan && <PlanEditor plan={plan} d={d} onClose={() => setPlan(null)} onSaved={next => { setD(next); setPlan(null); }} />}
-    </>
   );
 }
 
@@ -119,11 +117,13 @@ function FeatureForm({ f, onDone, onCancel }) {
 }
 
 /** Edit a plan in a side panel, then review exactly what will change before saving. */
-function PlanEditor({ plan, d, onClose, onSaved }) {
+function PlanEditor({ plan: given, d, onClose, onSaved }) {
   const { toast } = useApp();
+  const isNew = !!given.isNew;
+  const plan = isNew ? { name: '', priceCents: 0, bullets: [], includes: [], audience: 'all', onSale: false } : given;
   const id = useId();
   const [v, setV] = useState(() => ({
-    name: plan.name, price: Number(plan.priceCents) / 100, bullets: (plan.bullets || []).join('\n'), includes: [...plan.includes],
+    name: plan.name, price: isNew ? '' : Number(plan.priceCents) / 100, onSale: plan.onSale, audience: plan.audience, bullets: (plan.bullets || []).join('\n'), includes: [...plan.includes],
     ...Object.fromEntries(LIMITS.map(([field]) => [field, plan[field] == null ? '' : String(plan[field])])),
   }));
   const [keep, setKeep] = useState(true);
@@ -142,16 +142,16 @@ function PlanEditor({ plan, d, onClose, onSaved }) {
   const removed = plan.includes.filter(k => !v.includes.includes(k));
   const body = () => ({
     name: v.name.trim(), priceCents: Math.round(Number(v.price) * 100), bullets: v.bullets.split('\n').map(s => s.trim()).filter(Boolean),
-    includes: v.includes, keepForExisting: keep,
+    includes: v.includes, keepForExisting: keep, onSale: v.onSale, audience: v.audience,
     ...Object.fromEntries(LIMITS.map(([field]) => [field, v[field] === '' ? null : Number(v[field])])),
   });
   const run = async (path, method) => {
     setErr('');
     if (!v.name.trim()) return setErr('Enter the plan name');
-    if (!(Number(v.price) >= 0)) return setErr('Enter a price');
+    if (String(v.price).trim() === '' || !(Number(v.price) >= 0)) return setErr('Enter a price');
     setBusy(true);
     try {
-      const r = await api(`/platform/plans/${plan.id}${path}`, { method, body: body() });
+      const r = await api(isNew ? '/platform/plans' : `/platform/plans/${plan.id}${path}`, { method, body: body() });
       if (path) setReview(r);
       else { toast(`${v.name} saved`); onSaved(r); }
     } catch (e) {
@@ -160,21 +160,44 @@ function PlanEditor({ plan, d, onClose, onSaved }) {
       setBusy(false);
     }
   };
+  const startFrom = id => {
+    const p = d.plans.find(x => x.id === id);
+    if (p) set({ price: Number(p.priceCents) / 100, bullets: (p.bullets || []).join('\n'), includes: [...p.includes], audience: p.audience,
+      ...Object.fromEntries(LIMITS.map(([field]) => [field, p[field] == null ? '' : String(p[field])])) });
+  };
+  const remove = async () => {
+    if (!window.confirm(`Delete the ${plan.name} plan? This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      const next = await api(`/platform/plans/${plan.id}`, { method: 'DELETE' });
+      toast(`${plan.name} deleted`);
+      onSaved(next);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
   const nameOf = key => d.features.find(f => f.key === key);
 
   return (
     <div className="modal drawer" onClick={e => e.target === e.currentTarget && !busy && onClose()}>
       <div className="card pf-drawer cat-editor" role="dialog" aria-modal="true" aria-labelledby={`${id}-h`}>
         <div className="row between nowrap">
-          <div><h2 id={`${id}-h`}>Edit {plan.name}</h2>
-            <p className="small muted">{plan.businesses} business{plan.businesses === 1 ? '' : 'es'} on this plan{plan.subscribed ? ` · ${plan.subscribed} paying by subscription` : ''}</p></div>
+          <div><h2 id={`${id}-h`}>{isNew ? 'New plan' : `Edit ${plan.name}`}</h2>
+            <p className="small muted">{isNew ? 'It stays off sale until you switch it on.' : <>{plan.businesses} business{plan.businesses === 1 ? '' : 'es'} on this plan{plan.subscribed ? ` · ${plan.subscribed} paying by subscription` : ''}</>}</p></div>
           <button ref={closeRef} className="sm" onClick={onClose} aria-label="Close">✕</button>
         </div>
 
+        {isNew && <label>Start from<select defaultValue="" onChange={e => startFrom(e.target.value)}><option value="">An empty plan</option>
+          {d.plans.map(p => <option key={p.id} value={p.id}>A copy of {p.name}</option>)}</select></label>}
         <div className="pf-fields">
           <label>Plan name<input maxLength={40} value={v.name} onChange={e => set({ name: e.target.value })} /></label>
           <label>Price a month (INR)<input inputMode="decimal" value={v.price} onChange={e => set({ price: e.target.value })} /></label>
         </div>
+
+        <div className="pf-fields">
+          <label>Offered to at sign-up<select value={v.audience} onChange={e => set({ audience: e.target.value })}>
+            {Object.entries(FOR).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="check pf-forever"><input type="checkbox" checked={v.onSale} onChange={e => set({ onSale: e.target.checked })} /> On sale</label>
+        </div>
+        {plan.onSale && !v.onSale && <p className="small banner warn">Nobody new can choose {plan.name}. Businesses already on it stay on it and pay the same.</p>}
 
         <fieldset className="cat-fieldset">
           <legend>Limits</legend>
@@ -210,9 +233,11 @@ function PlanEditor({ plan, d, onClose, onSaved }) {
         {review && <Review r={review} plan={plan} />}
         {err && <p className="pf-err" role="alert">{err}</p>}
         <div className="row">
-          {review ? <button className="primary" disabled={busy} onClick={() => run('', 'PUT')}>{busy ? 'Saving…' : 'Save plan'}</button>
+          {isNew ? <button className="primary" disabled={busy} onClick={() => run('', 'POST')}>{busy ? 'Creating…' : 'Create plan'}</button>
+            : review ? <button className="primary" disabled={busy} onClick={() => run('', 'PUT')}>{busy ? 'Saving…' : 'Save plan'}</button>
             : <button className="primary" disabled={busy} onClick={() => run('/preview', 'POST')}>{busy ? 'Checking…' : 'Review changes'}</button>}
           <button disabled={busy} onClick={onClose}>Cancel</button>
+          {!isNew && plan.businesses === 0 && <button className="danger" disabled={busy} onClick={remove}>Delete plan</button>}
         </div>
       </div>
     </div>
@@ -234,7 +259,7 @@ function Review({ r, plan }) {
   return (
     <div className={`cat-review banner ${(!r.keep && r.losing.length) || r.over.length ? 'warn' : 'info'}`} role="status">
       <b>Review before saving</b>
-      {items.length === 0 && r.over.length === 0 ? <p className="small">Only names, limits or card text change for {plan.name}.</p> : <ul>{items.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+      {items.length === 0 && r.over.length === 0 ? <p className="small">Only names, limits, card text or who it is offered to change for {plan.name}.</p> : <ul>{items.map((x, i) => <li key={i}>{x}</li>)}</ul>}
       {r.over.length > 0 && (
         <>
           <p className="small"><b>Over the new limits</b> (they keep everything but cannot add more):</p>

@@ -199,7 +199,7 @@ export function MfaSetup() {
         <span className="tf-badge ok" aria-hidden="true">✓</span>
         <h2>Two-factor sign-in is on</h2>
         <p className="muted small">Other devices were signed out. Last step: save your recovery codes.</p>
-        <RecoveryCodes codes={codes} onDone={refreshMe} doneLabel="Go to the platform" />
+        <RecoveryCodes codes={codes} onDone={refreshMe} doneLabel="Open the console" />
       </section>
     );
   }

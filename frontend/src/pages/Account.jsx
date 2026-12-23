@@ -30,7 +30,7 @@ export function Forgot() {
           <button className="primary">Send reset link</button>
         </>
       )}
-      <Link to="/login" className="small">Back to sign in</Link>
+      <Link to={new URLSearchParams(location.search).get('from') === 'console' ? '/console' : '/login'} className="small">Back to sign in</Link>
     </form>
   );
 }
@@ -61,7 +61,7 @@ export function Reset() {
       }
       await refreshMe();
       toast('Password saved. You are signed in.');
-      navigate('/staff');
+      navigate(info?.platform ? '/console' : '/staff');
     } catch (err) {
       toast(err.message, true);
     } finally {
@@ -69,8 +69,8 @@ export function Reset() {
     }
   };
   if (step) {
-    return <SignInSecondStep step={step} onCancel={() => navigate('/login')}
-      onDone={async () => { await refreshMe(); toast('You are signed in.'); navigate('/staff'); }} />;
+    return <SignInSecondStep step={step} onCancel={() => navigate(info?.platform ? '/console' : '/login')}
+      onDone={async () => { await refreshMe(); toast('You are signed in.'); navigate(info?.platform ? '/console' : '/staff'); }} />;
   }
   return (
     <form className="card form auth" onSubmit={submit}>

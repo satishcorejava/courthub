@@ -125,7 +125,7 @@ export default function Billing() {
           <tbody>
             {d.invoices.length === 0 && <tr><td colSpan={4} className="muted">No payments yet</td></tr>}
             {d.invoices.map(i => (
-              <tr key={i.paymentId}><td>{day(i.paidAt)}</td><td>{i.feature ? `${i.featureName} add-on · ${i.months} month${i.months > 1 ? 's' : ''}` : d.plans.find(p => p.id === i.planId)?.name || i.planId}</td>
+              <tr key={i.paymentId}><td>{day(i.paidAt)}</td><td>{i.feature ? `${i.featureName} add-on · ${i.months} month${i.months > 1 ? 's' : ''}` : i.planName || i.planId}</td>
                 <td className="num">{money(i.amountCents, i.currency)}</td><td><code>{i.paymentId}</code></td></tr>
             ))}
           </tbody>

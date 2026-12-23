@@ -6,6 +6,7 @@ import { useAction, useData } from '../../hooks.js';
 import { api } from '../../lib.js';
 import BookingSettings from './BookingSettings.jsx';
 import { has, Upsell } from '../../features.jsx';
+import TableWrap from '../../components/TableWrap.jsx';
 
 export const tableLink = token => `${window.location.origin}/t/${token}`;
 
@@ -96,7 +97,7 @@ export default function Tables() {
           <div key={area} className="mt">
             <div className="row between"><h4 style={{ margin: 0 }}>{area} <span className="small muted">{list.length} tables · {list.reduce((n, t) => n + t.seats, 0)} seats</span></h4>
               <button className="sm" onClick={() => print(list)}>Print stickers</button></div>
-            <div className="tablewrap"><table>
+            <TableWrap className="t-tables"><table>
               <thead><tr><th>Table</th><th>Area</th><th>Seats</th><th>QR link</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {list.map(t => (
@@ -109,7 +110,7 @@ export default function Tables() {
                     <td><input key={`${t.id}-${t.seats}`} type="number" min="1" max="50" defaultValue={t.seats} style={{ width: 64 }} aria-label={`Seats at table ${t.label}`}
                       onBlur={e => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n !== t.seats) edit(t, { seats: n }); }} /></td>
                     <td><a href={tableLink(t.qrToken)} target="_blank" rel="noreferrer" className="small">Open guest page</a></td>
-                    <td className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    <td className="acts">
                       <button className="sm" onClick={() => print([t])}>Sticker</button>
                       <button className="sm" onClick={() => newQr(t)} title="Use if a photo of the QR code was shared">New QR</button>
                       <button className="sm danger" onClick={() => remove(t)}>Remove</button>
@@ -117,7 +118,7 @@ export default function Tables() {
                   </tr>
                 ))}
               </tbody>
-            </table></div>
+            </table></TableWrap>
           </div>
         ))}
 

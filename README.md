@@ -48,6 +48,7 @@ The original all-in-one Node prototype was removed from the repository; it is ke
 | — | Customer menu polish: business cover photo (Branding tab, 1200×400, cached link), the business name shown once on its ordering page, no Sign in button for customers (a small Staff sign in link in the footer), "incl. taxes" under the cart total | Done |
 | — | Customer store redesign: top panel in the business's colour or cover photo, menu as a list with photos on the right, search (any menu language) and Veg only, order sheet on phones, live order progress at the top. Shared parts in `components/StoreParts.jsx`, also used by the Branding preview | Done |
 | — | Table QR page in the same design: table number in the top panel, waiter and bill calls, menu or bill, order sheet to review before sending. The menu and cart lines are shared with the store in `components/StoreMenu.jsx` | Done |
+| — | Staff app for phones, tablets and computers: sidebar, slim rail or bottom bar (`components/StaffNav.jsx`), tables that turn into cards when narrow (`components/TableWrap.jsx`), menu items as a list, one-hand counter and kitchen on phones | Done |
 
 ## Run it (development)
 

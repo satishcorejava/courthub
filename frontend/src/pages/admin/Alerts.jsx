@@ -2,6 +2,7 @@ import { useApp } from '../../app-context.jsx';
 import { useAction, useData } from '../../hooks.js';
 import { ago, api } from '../../lib.js';
 import { Upsell } from '../../features.jsx';
+import TableWrap from '../../components/TableWrap.jsx';
 
 const STATUS = { sent: 'ok', failed: 'bad', queued: 'warn' };
 
@@ -43,7 +44,7 @@ export default function Alerts() {
       <div className="card">
         <div className="row between"><h3>Recent messages</h3>
           <span className="small muted">Last 30 days: {d.counts.sent} sent · {d.counts.failed} failed · {d.counts.queued} waiting</span></div>
-        <div className="tablewrap"><table>
+        <TableWrap><table>
           <thead><tr><th>Order</th><th>Message</th><th>To</th><th>Status</th><th>When</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {d.recent.length === 0 && <tr><td colSpan={6} className="muted">No messages yet</td></tr>}
@@ -58,7 +59,7 @@ export default function Alerts() {
               </tr>
             ))}
           </tbody>
-        </table></div>
+        </table></TableWrap>
       </div>
     </>
   );

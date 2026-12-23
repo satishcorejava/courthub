@@ -2,6 +2,7 @@ import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { useApp, usePageBrand } from '../app-context.jsx';
 import { terms } from '../lib.js';
 import Icon from '../components/Icon.jsx';
+import StaffNav from '../components/StaffNav.jsx';
 import Kitchen from './Kitchen.jsx';
 import Counter, { Kiosk } from './Counter.jsx';
 import Floor from './Floor.jsx';
@@ -33,26 +34,34 @@ const TABS = [
   ['branding', 'Branding', Branding], ['billing', 'Billing', Billing], ['settings', 'Settings', SettingsAndAccount],
 ];
 
+// How the screens are grouped in the navigation, shorter names for the tablet rail and phone bar, and the phone bar's screens.
+const GROUPS = [['Today', ['dash', 'counter', 'floor', 'bookings', 'kitchen', 'orders']], ['Menu and place', ['menu', 'stalls', 'tables', 'branding']],
+  ['Business', ['payments', 'alerts', 'staff', 'billing', 'settings']]];
+const SHORT = { dash: 'Home', alerts: 'Messages' };
+const PHONE_BAR = ['dash', 'counter', 'floor', 'kitchen', 'orders'];
+// These screens carry their own heading.
+const OWN_TITLE = ['dash', 'counter', 'floor', 'bookings', 'kitchen'];
+
 function AdminShell() {
   const { me } = useApp();
   const t = me.tenant;
   const T = terms(t.businessType);
   usePageBrand({ slug: t.slug, name: t.name, logo: t.logo, color: t.brandColor });
   const b = me.billing;
-  const onBilling = useLocation().pathname.endsWith('/billing');
+  const path = useLocation().pathname;
+  const onBilling = path.endsWith('/billing');
   const tabs = TABS.filter(([, , , needs]) => !needs || t[needs]);
+  const label = k => (k === 'stalls' ? T.Stalls : tabs.find(x => x[0] === k)?.[1]);
+  const groups = GROUPS.map(([title, keys]) => ({ title, items: keys.filter(k => tabs.some(x => x[0] === k)).map(k => {
+    const f = tabs.find(x => x[0] === k)[4];
+    return { key: k, label: label(k), short: k === 'stalls' && T.Stalls.length > 9 ? 'Stations' : SHORT[k], locked: !!f && !has(me, f) };
+  }) }));
+  const here = path.split('/')[2];
   return (
     <div className="admin">
-      <nav className="sidenav" aria-label="Admin sections">
-        <div className="biz">{t.logo ? <img src={t.logo} alt="" /> : <span className="logo-mark">{t.name[0]}</span>}<span>{t.name}</span></div>
-        {tabs.map(([k, l, , , f]) => (
-          <NavLink key={k} to={`/staff/${k}`} className={({ isActive }) => (isActive ? 'on' : '')}>
-            <Icon name={k} />{k === 'stalls' ? T.Stalls : l}
-            {f && !has(me, f) && <span className="nav-lock" title="Add-on" aria-label="(add-on)">🔒</span>}
-          </NavLink>
-        ))}
-      </nav>
-      <div>
+      <StaffNav groups={groups} main={PHONE_BAR} />
+      <div className="admin-main">
+        {label(here) && !OWN_TITLE.includes(here) && <h1 className="pg-title">{label(here)}</h1>}
         <VerifyBanner />
         {b?.message && !onBilling && (
           <div className={`banner ${b.level === 'locked' ? 'bad' : b.level === 'warn' ? 'warn' : 'info'}`}>
@@ -120,7 +129,12 @@ function StaffKitchen() {
   return <><Kitchen /><ChangePassword /></>;
 }
 
+/** Everything staff see sits in .staff-app, which carries the touch sizes and phone layouts (styles.css, "Staff app"). */
 export default function Staff() {
+  return <div className="staff-app"><StaffScreens /></div>;
+}
+
+function StaffScreens() {
   const { me } = useApp();
   const kiosk = useLocation().pathname.startsWith('/staff/kiosk');
   if (me === undefined) return <div className="empty">Loading…</div>;

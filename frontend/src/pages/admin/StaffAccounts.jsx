@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../../app-context.jsx';
 import { useAction, useData } from '../../hooks.js';
 import { api, roleLabel, terms } from '../../lib.js';
+import TableWrap from '../../components/TableWrap.jsx';
 
 export default function StaffAccounts() {
   const { me, toast } = useApp();
@@ -26,7 +27,7 @@ export default function StaffAccounts() {
 
   return (
     <div className="card"><h3>Staff accounts</h3>
-      <div className="tablewrap"><table>
+      <TableWrap><table>
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>{T.Stall}</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>
           {users.users.map(u => (
@@ -39,7 +40,7 @@ export default function StaffAccounts() {
             </tr>
           ))}
         </tbody>
-      </table></div>
+      </table></TableWrap>
       <h3 className="mt">Add a staff account</h3>
       <form className="form" style={{ maxWidth: 440 }} onSubmit={add}>
         <label>Name<input required maxLength={80} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>

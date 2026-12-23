@@ -16,7 +16,7 @@ function Checklist({ setup, T, slug, dismissKey, onDismiss }) {
   if (store.get(dismissKey, false)) return null;
   const done = setup.steps.filter(s => s.done).length;
   return (
-    <div className="card" style={{ marginBottom: 14 }}>
+    <div className="card setup">
       <div className="row between">
         <h3 style={{ margin: 0 }}>{setup.complete ? '🎉 You are ready to take orders' : 'Get your business ready'}</h3>
         <button className="sm" onClick={onDismiss}>{setup.complete ? 'Close' : 'Hide'}</button>
@@ -60,9 +60,11 @@ export default function Dashboard() {
   const m = c => money(Number(c), t.currency);
 
   if (!d) return <div className="empty">Loading…</div>;
+  // First thing on the page until the business is ready, last once it is.
+  const checklist = setup && <Checklist setup={setup} T={T} slug={t.slug} dismissKey={dismissKey} onDismiss={() => { store.set(dismissKey, true); rerender(x => x + 1); }} />;
   return (
     <>
-      {setup && <Checklist setup={setup} T={T} slug={t.slug} dismissKey={dismissKey} onDismiss={() => { store.set(dismissKey, true); rerender(x => x + 1); }} />}
+      {!setup?.complete && checklist}
       <div className="page-head">
         <div><h2>Overview</h2><p className="muted small" style={{ margin: 0 }}>How {t.name} is doing</p></div>
         <select aria-label="Period" value={days} onChange={e => { setDays(+e.target.value); store.set('ch.days', +e.target.value); }}>
@@ -92,6 +94,7 @@ export default function Dashboard() {
           label={x => new Date(`${x.day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} />
           : <span className="muted">No sales in this period</span>}
       </div>
+      {setup?.complete && checklist}
     </>
   );
 }

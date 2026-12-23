@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApp } from '../../app-context.jsx';
 import { useAction, useData } from '../../hooks.js';
 import { api, terms } from '../../lib.js';
+import TableWrap from '../../components/TableWrap.jsx';
 
 export default function Stalls() {
   const { me, toast } = useApp();
@@ -37,9 +38,9 @@ export default function Stalls() {
 
   return (
     <div className="card">
-      <div className="row between"><h3>{T.Stalls}</h3>
+      <div className="row between"><h3>Your {T.stalls}</h3>
         <span className="pill info">{d.stalls.length} of {d.maxStalls >= 999 ? 'unlimited' : d.maxStalls} on {d.planName} plan</span></div>
-      <div className="tablewrap"><table>
+      <TableWrap><table>
         <thead><tr><th>{T.Stall}</th><th>{T.place === 'food court' ? 'Cuisine' : 'Section'}</th><th className="num">Items</th>
           <th title="Item numbers for the counter keypad">Item numbers</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>
@@ -56,13 +57,13 @@ export default function Stalls() {
                 )}
               </td>
               <td><span className={`pill ${s.isOpen ? 'ok' : ''}`}>{s.isOpen ? 'Open' : 'Closed'}</span></td>
-              <td className="row" style={{ gap: 6, flexWrap: 'nowrap' }}><button className="sm" onClick={() => toggle(s)}>{s.isOpen ? 'Close' : 'Open'}</button>
+              <td className="acts"><button className="sm" onClick={() => toggle(s)}>{s.isOpen ? 'Close' : 'Open'}</button>
                 <button className="sm" onClick={() => setNumbering(s)}>Numbers</button>
                 <button className="sm danger" onClick={() => remove(s)}>Remove</button></td>
             </tr>
           ))}
         </tbody>
-      </table></div>
+      </table></TableWrap>
       <h3 className="mt">Add a {T.stall}</h3>
       {full ? <div className="pill warn">{T.Stall} limit reached. Ask the platform admin to upgrade your plan.</div> : (
         <form className="inline-form" onSubmit={add}>

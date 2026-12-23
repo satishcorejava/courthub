@@ -6,6 +6,7 @@ import { api, money, terms } from '../lib.js';
 import BusinessFeatures, { RequestsCard } from './PlatformFeatures.jsx';
 import PlatformCatalog from './PlatformCatalog.jsx';
 import PlatformOwners from './PlatformOwners.jsx';
+import TableWrap from '../components/TableWrap.jsx';
 
 const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
@@ -69,7 +70,7 @@ function Overview() {
       <RequestsCard requests={d.requests} onOpen={(tenantId, focus) => setFeat({ tenantId, focus })} />
 
       <div className="card mt"><h3>Businesses</h3>
-        <div className="tablewrap"><table>
+        <TableWrap><table>
           <thead><tr><th>Business</th><th>Owner</th><th>Plan</th><th className="num">Stalls</th><th className="num">Orders</th><th className="num">Sales</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {d.tenants.map(t => {
@@ -99,7 +100,7 @@ function Overview() {
               );
             })}
           </tbody>
-        </table></div>
+        </table></TableWrap>
       </div>
 
       <div className="two mt">
@@ -146,7 +147,7 @@ function EmailLog() {
   return (
     <div className="card">
       <div className="row between"><h3>Emails</h3><span className="small muted">Provider: {d.provider}</span></div>
-      <div className="tablewrap"><table>
+      <TableWrap><table>
         <thead><tr><th>To</th><th>Subject</th><th>Business</th><th>Status</th><th>When</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>
           {d.emails.length === 0 && <tr><td colSpan={6} className="muted">No emails yet</td></tr>}
@@ -160,7 +161,7 @@ function EmailLog() {
             </tr>
           ))}
         </tbody>
-      </table></div>
+      </table></TableWrap>
       {open && (
         <div className="modal" onClick={ev => ev.target === ev.currentTarget && setOpen(null)}>
           <div className="card" style={{ maxWidth: 620 }}>

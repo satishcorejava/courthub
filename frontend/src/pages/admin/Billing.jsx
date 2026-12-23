@@ -4,6 +4,7 @@ import { useAction, useData } from '../../hooks.js';
 import { api, money, razorpayCheckout } from '../../lib.js';
 import { AddOns, useOnAddOnPaid } from '../../features.jsx';
 import { Meter } from '../PlatformFeatures.jsx';
+import TableWrap from '../../components/TableWrap.jsx';
 
 const LIMIT_TEXT = [['maxStalls', 'stalls or stations'], ['maxStaff', 'staff accounts'], ['maxTables', 'tables'], ['maxItems', 'menu items'],
   ['maxMessages', 'SMS / WhatsApp a month']];
@@ -119,7 +120,7 @@ export default function Billing() {
 
       <div className="card">
         <h3>Payment history</h3>
-        <div className="tablewrap"><table>
+        <TableWrap><table>
           <thead><tr><th>Date</th><th>For</th><th className="num">Amount</th><th>Payment ID</th></tr></thead>
           <tbody>
             {d.invoices.length === 0 && <tr><td colSpan={4} className="muted">No payments yet</td></tr>}
@@ -128,7 +129,7 @@ export default function Billing() {
                 <td className="num">{money(i.amountCents, i.currency)}</td><td><code>{i.paymentId}</code></td></tr>
             ))}
           </tbody>
-        </table></div>
+        </table></TableWrap>
       </div>
 
       {mock && (

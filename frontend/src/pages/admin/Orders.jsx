@@ -1,6 +1,7 @@
 import { useApp, useLive } from '../../app-context.jsx';
 import { useAction, useData } from '../../hooks.js';
-import { ago, api, money, STATUS_LABEL, STATUS_PILL } from '../../lib.js';
+import { ago, api, money, STATUS_LABEL, STATUS_PILL, terms } from '../../lib.js';
+import TableWrap from '../../components/TableWrap.jsx';
 
 const PAY = { awaiting: ['payment pending', 'warn'], pending: ['cash due', 'warn'], paid: ['paid', 'ok'], refunded: ['refunded', 'bad'], expired: ['abandoned', ''] };
 
@@ -24,8 +25,8 @@ export default function Orders() {
   if (!d) return <div className="empty">Loading…</div>;
   return (
     <div className="card"><h3>Recent orders</h3>
-      <div className="tablewrap"><table>
-        <thead><tr><th>#</th><th>Customer</th><th>Stalls</th><th>Payment</th><th className="num">Total</th><th>Status</th><th>Placed</th><th><span className="sr-only">Actions</span></th></tr></thead>
+      <TableWrap className="t-orders"><table>
+        <thead><tr><th>#</th><th>Customer</th><th>{terms(me.tenant.businessType).Stalls}</th><th>Payment</th><th className="num">Total</th><th>Status</th><th>Placed</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>
           {d.orders.length === 0 && <tr><td colSpan={8} className="muted">No orders yet</td></tr>}
           {d.orders.map(o => (
@@ -44,7 +45,7 @@ export default function Orders() {
             </tr>
           ))}
         </tbody>
-      </table></div>
+      </table></TableWrap>
     </div>
   );
 }

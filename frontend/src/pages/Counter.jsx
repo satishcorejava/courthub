@@ -50,6 +50,7 @@ function Billing({ kiosk }) {
   const [qrSale, setQrSale] = useState(null); // { order, upi }: waiting for a UPI QR payment
   const [ownUpi, setOwnUpi] = useState(false); // UPI to the business's own ID, confirmed by staff
   const [flash, setFlash] = useState(null);
+  const [billView, setBillView] = useState(false); // phones show the items or the bill, not both
   const search = useRef(null);
   const lastLine = useRef(null);
   const keyHandler = useRef(null);
@@ -116,7 +117,7 @@ function Billing({ kiosk }) {
   };
   const dec = id => setCart(c => { const n = { ...c, [id]: c[id] - 1 }; if (n[id] <= 0) delete n[id]; return n; });
   const drop = id => setCart(c => { const n = { ...c }; delete n[id]; return n; });
-  const clear = () => { setCart({}); setName(''); setGiven(''); setRef(''); setMethod('cash'); setLast(null); setEntry(''); setParcel(false); };
+  const clear = () => { setCart({}); setName(''); setGiven(''); setRef(''); setMethod('cash'); setLast(null); setEntry(''); setParcel(false); setBillView(false); };
   const openPay = () => { if (lines.length) { setGiven(''); setPaying(true); } };
 
   // Keypad: "105" + Add puts one item 105 on the bill; "3 × 105" + Add puts three.
@@ -240,7 +241,7 @@ function Billing({ kiosk }) {
   return (
     <div className="counter-app">
       {bar}
-      <div className={`terminal ${multiStall ? '' : 'no-rail'} ${mode}`}>
+      <div className={`terminal ${multiStall ? '' : 'no-rail'} ${mode} ${billView ? 'on-bill' : ''}`}>
         {multiStall && (
           <nav className="cat-rail" aria-label={railCats.length ? 'Menu categories' : T.Stalls}>
             <button aria-pressed={stall === 'all'} className={stall === 'all' ? 'on' : ''} onClick={() => setStall('all')}>
@@ -321,6 +322,7 @@ function Billing({ kiosk }) {
 
         <aside className="bill" aria-label="Bill">
           <div className="bill-head">
+            <button className="bill-back" onClick={() => setBillView(false)}>← Items</button>
             <b>New sale</b>
             {count > 0 && <span className="pill">{count} item{count === 1 ? '' : 's'}</span>}
             <span className="grow" />
@@ -359,6 +361,11 @@ function Billing({ kiosk }) {
             <span>Pay {money(total, cur)}</span><kbd>F9</kbd>
           </button>
         </aside>
+        {!billView && (count > 0 || mode === 'classic') && (
+          <button className={`to-bill ${count ? 'primary' : ''}`} onClick={() => { setBillView(true); window.scrollTo(0, 0); }}>
+            {count ? <><span>{count} item{count === 1 ? '' : 's'}</span><b>View bill · {money(total, cur)}</b></> : <span>Open the bill and keypad</span>}
+          </button>
+        )}
       </div>
 
       {qrSale && (

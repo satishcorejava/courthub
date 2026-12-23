@@ -3,6 +3,7 @@ import { useApp } from '../app-context.jsx';
 import { useAction, useData } from '../hooks.js';
 import { api, money } from '../lib.js';
 import { PrintArea, ReportBody } from './Counter.jsx';
+import TableWrap from '../components/TableWrap.jsx';
 
 const toCents = v => Math.round(parseFloat(String(v).replace(/,/g, '')) * 100);
 const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -243,7 +244,7 @@ export function ShiftHistory({ cur, biz }) {
     <div className="card mt">
       <h3 style={{ marginTop: 0 }}>Cash drawer shifts</h3>
       {d.shifts.length === 0 ? <p className="muted small">No shifts yet. Open the drawer from the Billing screen (💰) to start one.</p> : (
-        <div className="table-wrap"><table>
+        <TableWrap><table>
           <thead><tr><th>Shift</th><th>Opened</th><th>Closed</th><th className="num">Taken</th><th className="num">Over / short</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{d.shifts.map(s => {
             const os = s.closedAt ? overShort(s.differenceCents, cur) : null;
@@ -258,7 +259,7 @@ export function ShiftHistory({ cur, biz }) {
               </tr>
             );
           })}</tbody>
-        </table></div>
+        </table></TableWrap>
       )}
       {open && (
         <div className="modal" onClick={e => e.target === e.currentTarget && setOpen(null)}>

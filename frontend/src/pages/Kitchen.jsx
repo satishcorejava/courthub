@@ -12,6 +12,7 @@ export default function Kitchen({ embedded = false }) {
   const [stalls, setStalls] = useState(null);
   const [sid, setSid] = useState(() => store.get('ch.kstall', null));
   const [data, setData] = useState(null);
+  const [col, setCol] = useState('new'); // phones show one column at a time
   const [, tick] = useState(0);
   const lastNew = useRef(null);
 
@@ -63,13 +64,19 @@ export default function Kitchen({ embedded = false }) {
           <button className="sm" onClick={toggleOpen}>{s.isOpen ? `🟢 Open — close ${T.stall}` : `🔴 Closed — open ${T.stall}`}</button>
         </div>
       </div>
-      <div className="cols3">
+      <div className="k-tabs" role="group" aria-label="Orders to show">
+        {COLUMNS.map(([status, label]) => (
+          <button key={status} aria-pressed={col === status} className={col === status ? 'on' : ''} onClick={() => setCol(status)}>
+            {status === 'ready' ? 'Ready' : label} <b>{data.tickets.filter(t => t.status === status).length}</b></button>
+        ))}
+      </div>
+      <div className="cols3 k-cols">
         {COLUMNS.map(([status, label]) => {
           const list = data.tickets.filter(t => t.status === status);
           return (
-            <div className="col" key={status}>
+            <div className={`col ${col === status ? 'showing' : ''}`} key={status}>
               <h3>{label}<span className={`pill ${STATUS_PILL[status]}`}>{list.length}</span></h3>
-              {list.length === 0 && <div className="muted small">Nothing here</div>}
+              {list.length === 0 && <div className="k-none">Nothing here</div>}
               {list.map(t => (
                 <div className={`card ticket s-${status}`} key={t.id}>
                   <div className="row between"><b>{t.tableLabel ? <>🍽 Table {t.tableLabel}{t.round > 1 && <span className="pill info" style={{ marginLeft: 6 }}>Round {t.round}</span>}</> : <>#{t.number} · {t.customerName}</>}</b><span className="small muted">{ago(t.createdAt)}</span></div>

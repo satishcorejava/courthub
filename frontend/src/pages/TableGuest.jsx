@@ -119,7 +119,7 @@ export default function TableGuest() {
   return (
     <div className="store" lang={lang}>
       <StoreHero name={biz.name} logo={biz.logo} coverUrl={biz.coverUrl}
-        tagline={<b className="st-table">{t('tTable', { label: info.table.label })}{info.table.area && ` · ${info.table.area}`}</b>}>
+        tagline={<b className="st-tno">{t('tTable', { label: info.table.label })}{info.table.area && ` · ${info.table.area}`}</b>}>
         {offered.length > 1 && <LangSelect langs={offered} lang={lang} onChange={l => { setLangPick(l); store.set('ch.lang', l); }} label={t('language')} />}
       </StoreHero>
       <div className="layout">

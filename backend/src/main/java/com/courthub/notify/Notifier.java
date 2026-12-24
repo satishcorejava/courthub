@@ -87,10 +87,21 @@ public class Notifier {
     return p;
   }
 
+  /** Messages one number may get in a day, across every business: the number is typed by whoever orders, not checked. */
+  static final int MAX_PER_PHONE_A_DAY = 12;
+
+  private boolean tooMany(String phone) {
+    boolean over = jdbc.sql("SELECT COUNT(*) FROM notifications WHERE to_phone = ? AND created_at > now() - interval '1 day'").param(phone)
+        .query(Integer.class).single() >= MAX_PER_PHONE_A_DAY;
+    if (over) log.warn("A phone number reached {} messages in a day; no more are sent to it today", MAX_PER_PHONE_A_DAY);
+    return over;
+  }
+
   /** Queues an alert for an order if the customer asked for one. */
   public boolean enqueue(String event, TenantRow t, Order o) {
     if (o.notifyChannel() == null || o.notifyChannel().equals("none") || o.customerPhone().isBlank()) return false;
     if (!channelsFor(t).contains(o.notifyChannel())) return false;
+    if (tooMany(o.customerPhone())) return false;
     if (limits != null && !limits.messageAllowed(t)) return false; // the month's allowance is used up
     int changed = jdbc.sql("""
         INSERT INTO notifications (id, tenant_id, order_id, event, channel, to_phone, body, status)
@@ -108,6 +119,7 @@ public class Notifier {
   public boolean enqueueBooking(String event, TenantRow t, Booking b) {
     if (b.notifyChannel() == null || b.notifyChannel().equals("none") || b.phone().isBlank()) return false;
     if (!channelsFor(t).contains(b.notifyChannel())) return false;
+    if (tooMany(b.phone())) return false;
     if (limits != null && !limits.messageAllowed(t)) return false;
     int changed = jdbc.sql("""
         INSERT INTO notifications (id, tenant_id, reservation_id, event, channel, to_phone, body, status)

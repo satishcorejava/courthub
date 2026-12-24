@@ -39,6 +39,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderService {
   public static final Map<String, String> NEXT_STATUS = Map.of("new", "preparing", "preparing", "ready", "ready", "collected");
+  /** Unpaid cash orders one phone number may have at a business at once. */
+  static final int MAX_UNPAID_PER_PHONE = 3;
   public static final List<String> RELEASED = List.of("pending", "paid");
 
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -126,6 +128,13 @@ public class OrderService {
       if (!notifier.channelsFor(t).contains(notify)) throw ApiException.bad("That kind of alert is not available here");
       if (customerPhone.isBlank()) throw ApiException.bad("Enter your mobile number to get an alert");
       customerPhone = Notifier.normalizePhone(customerPhone, t.phoneCountryCode());
+    }
+    // Cash orders reach the kitchens unpaid, so one person may not pile them up.
+    if (!kiosk && "cash".equals(method) && !customerPhone.isBlank() && jdbc.sql("""
+        SELECT COUNT(*) FROM orders WHERE tenant_id = ? AND source = 'online' AND payment_status = 'pending' AND created_at > now() - interval '6 hours'
+        AND right(regexp_replace(customer_phone, '\\D', '', 'g'), 10) = right(regexp_replace(?, '\\D', '', 'g'), 10)""")
+        .params(t.id(), customerPhone).query(Integer.class).single() >= MAX_UNPAID_PER_PHONE) {
+      throw ApiException.conflict("You have " + MAX_UNPAID_PER_PHONE + " unpaid orders. Please pay for them at the counter first, or pay online.", "UNPAID_ORDERS");
     }
     Priced p = price(t, b.get("items"), kiosk ? "kiosk" : "online", false);
     String paymentStatus = kiosk ? "awaiting" : "cash".equals(method) ? "pending" : "awaiting";
@@ -229,7 +238,8 @@ public class OrderService {
     boolean held = jdbc.sql("SELECT payment_status <> 'pending' FROM orders WHERE id = ? AND tenant_id = ?").params(orderId, t.id())
         .query(Boolean.class).optional().orElse(false);
     int changed = jdbc.sql("""
-        UPDATE orders SET payment_status = 'paid', paid_at = now(), payment_method = ?, payment_ref = ?, taken_by = ?
+        UPDATE orders SET payment_status = 'paid', paid_at = now(), payment_method = ?, payment_ref = ?, taken_by = ?,
+          payment_provider = 'counter' -- handed back by staff if refunded, never through a gateway with a typed reference
         WHERE id = ? AND tenant_id = ? AND (payment_status = 'pending' OR (source IN ('kiosk', 'counter') AND payment_status IN ('awaiting', 'expired')))""")
         .params(method, "cash".equals(method) ? "" : ref, cashierId, orderId, t.id()).update();
     if (changed == 0) throw ApiException.conflict("Only orders waiting to be paid at the counter can be marked paid", "BAD_TRANSITION");

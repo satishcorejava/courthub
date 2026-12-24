@@ -193,7 +193,8 @@ public class CounterController {
   @GetMapping("/report")
   public Map<String, Object> report(@RequestParam(required = false) String date, @RequestParam(required = false) String tz,
                                     HttpServletRequest req) {
-    TenantRow t = cashier(req).tenant();
+    Auth.CurrentUser cu = cashier(req);
+    TenantRow t = cu.tenant();
     ZoneId zone;
     try {
       zone = ZoneId.of(tz == null || tz.isBlank() ? "Asia/Kolkata" : tz);
@@ -211,6 +212,9 @@ public class CounterController {
 
     Map<String, Object> out = new LinkedHashMap<>(obj("date", day.toString(), "timeZone", zone.getId(), "currency", t.currency(), "business", t.name()));
     out.putAll(sales.between(t.id(), from, to));
+    if (cu.is("cashier") && jdbc.sql("SELECT 1 FROM shifts WHERE tenant_id = ? AND closed_at IS NULL LIMIT 1").param(t.id()).query(Integer.class).optional().isPresent()) {
+      hideCash(out);
+    }
     Map<String, Object> unpaid = Rows.camel(jdbc.sql("""
         SELECT COUNT(*) AS orders, COALESCE(SUM(total_cents), 0) AS total_cents
         FROM orders WHERE tenant_id = ? AND (payment_status = 'pending' OR (source = 'kiosk' AND payment_status = 'awaiting')) AND created_at >= ? AND created_at < ?""")
@@ -219,6 +223,22 @@ public class CounterController {
     out.put("unpaid", unpaid);
     out.put("tax", tenants.taxOut(t.id()));
     return out;
+  }
+
+  /**
+   * The drawer is counted blind: while a shift is open a cashier may not see cash figures, or totals they could be
+   * worked out from (see ShiftsController).
+   */
+  @SuppressWarnings("unchecked")
+  static void hideCash(Map<String, Object> report) {
+    for (String part : List.of("taken", "refunds", "byPerson")) {
+      report.put(part, ((List<Map<String, Object>>) report.get(part)).stream().filter(r -> !"cash".equals(r.get("method"))).toList());
+    }
+    report.remove("taxByRate");
+    report.remove("charges");
+    Map<String, Object> totals = (Map<String, Object>) report.get("totals");
+    report.put("totals", new LinkedHashMap<>(Map.of("orders", totals.get("orders"))));
+    report.put("cashHidden", true);
   }
 
 }

@@ -91,7 +91,9 @@ public class Mailer {
           case "resend" -> resend(e);
           default -> throw new IllegalStateException("No email provider is set up (EMAIL_PROVIDER)");
         };
-        jdbc.sql("UPDATE emails SET status = 'sent', attempts = ?, provider_ref = ?, error = '', sent_at = now() WHERE id = ?").params(attempts, ref, e.id()).update();
+        jdbc.sql("UPDATE emails SET status = 'sent', attempts = ?, provider_ref = ?, error = '', sent_at = now()"
+            // Links in emails sign people in, so the text is not kept once it has really been sent.
+            + ("mock".equals(provider) ? "" : ", body_text = '', body_html = ''") + " WHERE id = ?").params(attempts, ref, e.id()).update();
       } catch (RuntimeException ex) {
         boolean failed = attempts >= MAX_ATTEMPTS || "none".equals(provider);
         String msg = String.valueOf(ex.getMessage());

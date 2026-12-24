@@ -108,6 +108,15 @@ public class TableService {
     return id;
   }
 
+  /**
+   * Holds this bill until the change is saved. Without it, a round added at the same moment as the payment could land
+   * on a bill that has just been settled and never be charged.
+   */
+  private void lock(UUID orderId) {
+    String status = jdbc.sql("SELECT payment_status FROM orders WHERE id = ? FOR UPDATE").param(orderId).query(String.class).optional().orElse("");
+    if (!"pending".equals(status)) throw ApiException.conflict("This table bill was just settled. Please refresh.", "SETTLED");
+  }
+
   private UUID seatOrJoin(TenantRow t, TableRow table, UUID waiterId) {
     jdbc.sql("SELECT id FROM tenants WHERE id = ? FOR UPDATE").param(t.id()).query().singleRow();
     UUID open = openSeating(table.id()); // opened by someone else while we waited for the lock
@@ -128,6 +137,7 @@ public class TableService {
     } else if (waiterId != null) {
       jdbc.sql("UPDATE orders SET waiter_id = COALESCE(waiter_id, ?) WHERE id = ?").params(waiterId, orderId).update();
     }
+    lock(orderId);
     int round = jdbc.sql("SELECT COALESCE(MAX(round), 0) + 1 FROM order_tickets WHERE order_id = ?").param(orderId).query(Integer.class).single();
     Map<UUID, UUID> ticketByStall = new LinkedHashMap<>();
     for (OrderService.PricedLine line : p.lines()) {
@@ -150,6 +160,7 @@ public class TableService {
   /** A guest's QR round: staff accept it (it goes to the kitchens and onto the bill) or turn it down (it is removed). */
   @Transactional
   public Order decideHeld(TenantRow t, Seating s, int round, boolean accept) {
+    lock(s.id());
     List<UUID> tickets = jdbc.sql("SELECT id FROM order_tickets WHERE order_id = ? AND round = ? AND held").params(s.id(), round)
         .query(UUID.class).list();
     if (tickets.isEmpty()) throw ApiException.conflict("That guest order was already handled", "ALREADY_DONE");
@@ -180,6 +191,7 @@ public class TableService {
         SELECT ol.ticket_id, tk.order_id, tk.status, tk.held FROM order_lines ol JOIN order_tickets tk ON tk.id = ol.ticket_id
         WHERE ol.id = ? AND tk.tenant_id = ?""").params(lineId, t.id()).query(LineOwner.class).optional()
         .orElseThrow(() -> ApiException.notFound("Item"));
+    lock(l.orderId());
     Seating s = seating(t.id(), l.orderId().toString());
     if (!"new".equals(l.status()) && !manager) {
       throw new ApiException(403, "The kitchen has already started this. Ask a manager to remove it.", "NEEDS_MANAGER");
@@ -213,7 +225,9 @@ public class TableService {
     jdbc.sql("UPDATE orders SET guests = ? WHERE id = ?").params(guests, s.id()).update();
   }
 
+  @Transactional
   public void setDiscount(TenantRow t, Seating s, Object raw) {
+    lock(s.id());
     long d = Check.longInt(raw, "Discount", 0, 100_000_000L);
     long subtotal = subtotal(s.id());
     if (d > subtotal) throw ApiException.bad("The discount cannot be more than the food on the bill");
@@ -239,6 +253,9 @@ public class TableService {
   public Order merge(TenantRow t, Seating from, String intoId) {
     Seating into = seating(t.id(), intoId);
     if (into.id().equals(from.id())) throw ApiException.bad("Choose another table to merge with");
+    boolean first = into.id().compareTo(from.id()) < 0; // always in the same order, so two merges cannot wait for each other
+    lock(first ? into.id() : from.id());
+    lock(first ? from.id() : into.id());
     if (jdbc.sql("SELECT COUNT(*) FROM table_upi_qrs WHERE order_id IN (?, ?) AND status = 'awaiting'").params(from.id(), into.id())
         .query(Integer.class).single() > 0) {
       throw ApiException.conflict("A UPI QR is waiting to be paid on one of these bills. Wait for it, or cancel it first.", "UPI_QR_WAITING");
@@ -280,6 +297,7 @@ public class TableService {
    */
   @Transactional
   public Map<String, Object> settle(TenantRow t, Seating s, Object rawPayments, Object rawTendered, UUID takenBy) {
+    lock(s.id());
     if (jdbc.sql("SELECT COUNT(*) FROM table_upi_qrs WHERE order_id = ? AND status = 'awaiting'").param(s.id()).query(Integer.class).single() > 0) {
       throw ApiException.conflict("A UPI QR for this bill is waiting to be paid. Wait for it, or cancel it first.", "UPI_QR_WAITING");
     }

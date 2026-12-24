@@ -54,7 +54,7 @@ public class PlatformOwners {
 
   /** A password nobody knows, for an account whose owner has not chosen one yet. */
   String unusableHash() {
-    return passwords.encode(UUID.randomUUID() + "-" + UUID.randomUUID() + "-unusable");
+    return passwords.encode(UUID.randomUUID() + "-unusable");
   }
 
   /** Adds a platform owner and emails them a link to choose their own password. */

@@ -11,13 +11,13 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Password rules. Everyone: 8 to 200 characters, not a common password (also with digits or symbols added at the end,
+ * Password rules. Everyone: 8 characters to 72 bytes (bcrypt reads no more than that), not a common password (also with digits or symbols added at the end,
  * like "Welcome@123"), not one character repeated or a simple run. Platform owners, who can see and change every
  * business: at least 12 characters, and not containing their email name or "courthub". The list of common passwords
  * is kept on this server; nothing is sent anywhere to check a password.
  */
 public final class PasswordPolicy {
-  public static final int MIN = 8, PLATFORM_MIN = 12;
+  public static final int MIN = 8, PLATFORM_MIN = 12, MAX_BYTES = 72;
   private static final Set<String> COMMON = load();
 
   private PasswordPolicy() {}
@@ -41,6 +41,9 @@ public final class PasswordPolicy {
   /** Checks a new password for someone with this role and email; returns it or refuses with a plain reason. */
   public static String check(Object v, String role, String email) {
     String pw = Check.password(v);
+    if (pw.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
+      throw ApiException.bad("That password is too long. Use at most 72 characters (fewer with accents, emoji or Indian scripts).");
+    }
     String low = pw.toLowerCase(Locale.ROOT);
     String stem = low.replaceAll("[\\d\\W_]+$", "").replaceAll("^[\\d\\W_]+", "");
     if (COMMON.contains(low) || (stem.length() >= 3 && COMMON.contains(stem))) {

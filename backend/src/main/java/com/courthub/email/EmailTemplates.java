@@ -73,13 +73,13 @@ public final class EmailTemplates {
           "The link works for " + (d.get("minutes") == null ? "1 hour" : d.get("minutes") + " minutes") + " and can be used once. If you did not ask for this, you can ignore this email; your password stays the same."),
           new Button("Choose a new password", (String) d.get("link")));
       case "account_locked" -> build("Your CourtHub sign-in is locked for " + d.get("minutes") + " minutes", hello, List.of(
-          "Someone typed the wrong password for your platform owner account " + d.get("attempts") + " times, so signing in is locked until "
+          "Someone typed the wrong password for your account " + d.get("attempts") + " times, so signing in is locked until "
               + d.get("until") + " (India time).",
           "If that was you, wait or reset your password to get in now. If it was not you, reset your password straight away: someone may be trying to guess it."),
           new Button("Reset password", (String) d.get("forgotLink")));
       case "two_factor_changed" -> build("Security change on your CourtHub account", hello, List.of(
           d.get("what") + " (" + day(d.get("at")) + ").",
-          "If this was not you, reset your password and contact another platform owner straight away."), new Button("Open CourtHub", (String) d.get("forgotLink")));
+          "If this was not you, reset your password and contact CourtHub support straight away."), new Button("Open CourtHub", (String) d.get("forgotLink")));
       case "platform_invite" -> build("You have been added as a CourtHub platform owner", hello, List.of(
           d.get("invitedBy") + " has added you as a platform owner. Platform owners can see and change every business on CourtHub.",
           "Choose your own password (at least 12 characters). The link works for " + d.get("hours") + " hours and can be used once.",
@@ -90,6 +90,10 @@ public final class EmailTemplates {
       case "account_ready" -> build("Your " + d.get("tenantName") + " account on CourtHub", hello, List.of(
           "An account has been created for you at " + d.get("tenantName") + (d.get("role") != null ? " (" + d.get("role") + ")" : "") + ".",
           "Choose your own password to sign in. The link works for 7 days."), new Button("Set my password", (String) d.get("link")));
+      case "payment_details_changed" -> build("Payment details changed for " + d.get("tenantName"), hello, List.of(
+          d.get("who") + " " + d.get("what") + " on " + day(d.get("at")) + ".",
+          "Customers' money goes where these details point. If you did not expect this, sign in and check Payments straight away, then change your password."),
+          new Button("Check payment details", (String) d.get("link")));
       case "password_changed" -> build("Your CourtHub password was changed", hello, List.of(
           "Your password was changed on " + day(d.get("at")) + ". You have been signed out on your other devices.",
           "If this was not you, reset your password straight away and contact support."), new Button("Reset password", (String) d.get("forgotLink")));

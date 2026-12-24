@@ -14,6 +14,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { createProxyMiddleware } from 'http-proxy-middleware';
+import net from 'node:net';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +41,8 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), usb=(), payment=(self "https://api.razorpay.com" "https://checkout.razorpay.com")',
+    ...(config.cookieSecure && { 'Strict-Transport-Security': 'max-age=31536000' }),
     'Content-Security-Policy': [
       "default-src 'self'",
       "script-src 'self' https://checkout.razorpay.com",
@@ -47,12 +50,29 @@ app.use((req, res, next) => {
       "connect-src 'self' https://*.razorpay.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https://*.razorpay.com",
+      "base-uri 'none'",
+      "form-action 'self'",
+      "object-src 'none'",
       "frame-ancestors 'none'",
     ].join('; '),
   });
   next();
 });
 app.use(cookieParser());
+
+// ---------- One way to write each address, and a size limit ----------
+// The limits below match on the path as written, and the backend also understands other spellings of it
+// (/api/auth/%6Cogin). No address the app uses needs any of these characters.
+const MAX_BODY = 1024 * 1024, MAX_WEBHOOK_BODY = 256 * 1024;
+app.use((req, res, next) => {
+  const p = req.path;
+  if (!/^\/api(\/|$)/i.test(p) && !/^\/+(%61|a)(%70|p)(%69|i)/i.test(p)) return next();
+  if (!/^\/api(\/[A-Za-z0-9._~-]+)*\/?$/.test(p) || /\/\.{1,2}(\/|$)/.test(p)) return res.status(400).json({ error: 'Bad address', code: 'BAD_PATH' });
+  if (Number(req.headers['content-length']) > (p.startsWith('/api/webhooks/') ? MAX_WEBHOOK_BODY : MAX_BODY)) {
+    return res.status(413).set('Connection', 'close').json({ error: 'That is too large to send', code: 'TOO_LARGE' });
+  }
+  next();
+});
 
 // ---------- CSRF guard: writes must be JSON (a cross-site HTML form cannot send that) ----------
 app.use('/api', (req, res, next) => {
@@ -63,9 +83,20 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// ---------- Rate limits (per IP) ----------
+// ---------- Rate limits (per address) ----------
+/** One home or phone gets a whole /64 of IPv6 addresses, so those count as one caller. */
+const caller = req => {
+  const ip = String(req.ip || '');
+  if (net.isIPv4(ip)) return ip;
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1];
+  const [head, tail] = ip.split('%')[0].split('::');
+  const left = head ? head.split(':') : [], right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return groups.slice(0, 4).map(g => (parseInt(g, 16) || 0).toString(16)).join(':');
+};
 const limit = (windowMs, max) => rateLimit({
-  windowMs, limit: max, standardHeaders: 'draft-7', legacyHeaders: false,
+  windowMs, limit: max, keyGenerator: caller, standardHeaders: 'draft-7', legacyHeaders: false,
   handler: (req, res) => res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.', code: 'RATE_LIMITED' }),
 });
 app.use('/api/auth/login', limit(15 * 60e3, 20));
@@ -78,10 +109,30 @@ app.use('/api/signup', limit(60 * 60e3, 30));
 app.use('/api/auth/change-password', limit(15 * 60e3, 10));
 app.use('/api/auth/verify', limit(15 * 60e3, 20));
 app.use('/api/auth/resend-verification', limit(60 * 60e3, 5));
+// Everyone eating at a food court may share its Wi-Fi address, so these are generous: they stop scripts, not a lunch rush.
+const writesOnly = l => (req, res, next) => (req.method === 'GET' || req.method === 'HEAD' ? next() : l(req, res, next));
+app.use(/^\/api\/public\/courts\/[^/]+\/orders\/?$/i, writesOnly(limit(10 * 60e3, 100)));
+app.use(/^\/api\/public\/orders\/[^/]+\/pay/i, writesOnly(limit(10 * 60e3, 200)));
+app.use('/api/public/tables', writesOnly(limit(10 * 60e3, 150)));
+app.use('/api/admin/users', writesOnly(limit(60 * 60e3, 100)));
 app.use('/api/admin/payments/razorpay', limit(15 * 60e3, 10));
 // Online table bookings and guest cancellations (looking up free times is not limited).
-const bookingWrites = limit(60 * 60e3, 20);
-app.use(['/api/public/book', '/api/public/reservations'], (req, res, next) => (req.method === 'GET' ? next() : bookingWrites(req, res, next)));
+app.use(['/api/public/book', '/api/public/reservations'], writesOnly(limit(60 * 60e3, 20)));
+
+// ---------- Live-update streams: a cap per address, since each one stays open ----------
+const MAX_STREAMS = Number(env.MAX_STREAMS_PER_ADDRESS) || 200;
+const streams = new Map();
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET' || !/\/events\/?$/i.test(req.path)) return next();
+  const who = caller(req), open = streams.get(who) || 0;
+  if (open >= MAX_STREAMS) return res.status(429).json({ error: 'Too many live screens from this address', code: 'TOO_MANY_STREAMS' });
+  streams.set(who, open + 1);
+  res.once('close', () => {
+    const left = streams.get(who) - 1;
+    if (left > 0) streams.set(who, left); else streams.delete(who);
+  });
+  next();
+});
 
 // ---------- Calling the backend ----------
 const backendHeaders = req => {
@@ -114,8 +165,14 @@ async function sessionCall(req, res, backendPath) {
 
 const json = express.json({ limit: '400kb' });
 app.post('/api/auth/login', json, (req, res, next) => sessionCall(req, res, '/api/auth/login').catch(next));
-app.post('/api/auth/logout', (req, res) => {
+app.post('/api/auth/logout', async (req, res) => {
   clearSession(res);
+  // Also end it on the backend, so a copy of the cookie stops working. Signing out of this browser works either way.
+  if (req.cookies?.[COOKIE]) {
+    await fetch(`${config.backendUrl}/api/auth/logout`, {
+      method: 'POST', headers: { ...backendHeaders(req), 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000),
+    }).catch(e => console.error('Could not end the session on the backend:', e.message));
+  }
   res.json({ ok: true });
 });
 // Endpoints that sign the user in (or re-issue their session) when they succeed.
@@ -164,11 +221,13 @@ if (fs.existsSync(config.staticDir)) {
     index: false,
     setHeaders: (res, file) => res.set('Cache-Control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache'),
   }));
+  // A build file that is not there is a 404, not the page: the browser would try to run the page as a script.
+  app.use('/assets', (req, res) => res.status(404).set('Cache-Control', 'no-store').type('text').send('Not found'));
   // Client-side routes (/c/metro-mall, /staff/menu, ...) all load the same page.
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     res.set('Cache-Control', 'no-cache');
-    res.sendFile(path.join(config.staticDir, 'index.html'), { cacheControl: false });
+    res.sendFile('index.html', { root: path.resolve(config.staticDir), cacheControl: false });
   });
 } else {
   app.get('/', (req, res) => res.type('text').send('React build not found. In development open the Vite server (npm run dev in frontend/).'));
@@ -177,7 +236,8 @@ if (fs.existsSync(config.staticDir)) {
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   console.error(err);
-  if (!res.headersSent) res.status(err.status === 400 ? 400 : 500).json({ error: err.status === 400 ? 'Invalid JSON' : 'Something went wrong' });
+  const [status, error] = err.status === 400 ? [400, 'Invalid JSON'] : err.status === 413 ? [413, 'That is too large to send'] : [500, 'Something went wrong'];
+  if (!res.headersSent) res.status(status).json({ error });
 });
 
 app.listen(config.port, () => {

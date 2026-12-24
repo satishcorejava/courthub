@@ -139,6 +139,7 @@ public final class Gateways {
     }
 
     public String refund(String paymentId, long amountCents) {
+      if (paymentId == null || !paymentId.matches("^pay_[A-Za-z0-9]+$")) throw new IllegalStateException("this order has no Razorpay payment to refund");
       return call("POST", "/payments/" + paymentId + "/refund", Map.of("amount", amountCents)).path("id").asText();
     }
 

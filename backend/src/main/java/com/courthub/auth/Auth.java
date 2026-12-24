@@ -12,8 +12,9 @@ public final class Auth {
   public static final String USER_ATTR = "courthub.user";
   public static final String ERROR_ATTR = "courthub.authError";
   public static final String SITE_ATTR = "courthub.siteTenant";
-  public static final String MFA_AT_ATTR = "courthub.mfaAt";
-  /** Platform changes need two-factor confirmed within this many minutes. */
+  public static final String CONFIRMED_AT_ATTR = "courthub.confirmedAt";
+  public static final String SESSION_ATTR = "courthub.sessionId";
+  /** Platform changes, and a business's payment and manager changes, need "it's you" confirmed within this many minutes. */
   public static final int FRESH_MINUTES = 15;
 
   public record CurrentUser(UserRow user, TenantRow tenant) {
@@ -44,26 +45,35 @@ public final class Auth {
     if (u.user().mfaEnabledAt() == null) {
       throw new ApiException(403, "Set up two-factor sign-in first. Platform owners need it.", "MFA_SETUP_REQUIRED");
     }
-    Long at = mfaAt(req);
+    Long at = confirmedAt(req);
     if (at == null) throw new ApiException(401, "Please sign in again with your second step.", "UNAUTHENTICATED");
     boolean write = !"GET".equals(req.getMethod()) && !"HEAD".equals(req.getMethod());
-    String uri = req.getRequestURI();
-    if (write && uri.startsWith("/api/platform/") && !uri.endsWith("/preview") && !fresh(req)) {
+    // The path of the endpoint that matched, not the address as it was typed (which can be written in many ways).
+    String path = String.valueOf(req.getAttribute(org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+    if (write && path.startsWith("/api/platform/") && !path.endsWith("/preview") && !fresh(req)) {
       throw new ApiException(403, "Confirm it's you to make this change.", "REAUTH_REQUIRED");
     }
   }
 
-  /** When two-factor was last confirmed in this session (epoch seconds), or null. */
-  public static Long mfaAt(HttpServletRequest req) {
-    return req.getAttribute(MFA_AT_ATTR) instanceof Long l ? l : null;
+  /** When this person last confirmed it was them in this session (epoch seconds), or null. */
+  public static Long confirmedAt(HttpServletRequest req) {
+    return req.getAttribute(CONFIRMED_AT_ATTR) instanceof Long l ? l : null;
   }
 
   public static boolean fresh(HttpServletRequest req) {
-    Long at = mfaAt(req);
+    Long at = confirmedAt(req);
     return at != null && java.time.Instant.now().getEpochSecond() - at <= FRESH_MINUTES * 60L;
   }
 
-  /** For changes to your own two-factor methods once two-factor is on: confirmed in the last 15 minutes. */
+  /** This session's id, kept when its token is renewed. */
+  public static String sessionId(HttpServletRequest req) {
+    return req.getAttribute(SESSION_ATTR) instanceof String s ? s : "";
+  }
+
+  /**
+   * For changes that could lock the real owner out or move their money (sign-in methods, payment details, managers):
+   * signed in or confirmed in the last 15 minutes, so a till left unlocked or a stolen session is not enough.
+   */
   public static void requireFresh(HttpServletRequest req) {
     if (!fresh(req)) throw new ApiException(403, "Confirm it's you to make this change.", "REAUTH_REQUIRED");
   }

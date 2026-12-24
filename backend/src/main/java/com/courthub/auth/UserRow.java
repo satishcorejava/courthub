@@ -9,6 +9,11 @@ public record UserRow(
     UUID id, UUID tenantId, UUID stallId, String email, String name, String passwordHash, String role,
     Boolean isActive, OffsetDateTime emailVerifiedAt, Integer tokenVersion, OffsetDateTime createdAt, OffsetDateTime mfaEnabledAt) {
 
+  /** Platform owners must use two-factor sign-in; business owners and managers may. */
+  public boolean canUseTwoFactor() {
+    return "platform_admin".equals(role) || "court_admin".equals(role);
+  }
+
   public Map<String, Object> out() {
     Map<String, Object> m = new LinkedHashMap<>();
     m.put("id", id);
@@ -20,7 +25,7 @@ public record UserRow(
     m.put("isActive", Boolean.TRUE.equals(isActive));
     m.put("emailVerified", emailVerifiedAt != null);
     m.put("createdAt", createdAt);
-    if ("platform_admin".equals(role)) m.put("mfaEnabled", mfaEnabledAt != null);
+    if (canUseTwoFactor()) m.put("mfaEnabled", mfaEnabledAt != null);
     return m;
   }
 }

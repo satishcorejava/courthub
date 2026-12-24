@@ -44,14 +44,14 @@ public class TenantCreator {
 
   @Transactional
   public Created create(Map<String, Object> b, String source, int trialDays) {
-    String name = Check.str(b.get("name"), "Business name", 80);
+    String name = Check.name(b.get("name"), "Business name", 80);
     String slug = checkSlug(b.get("slug"));
     List<String> planIds = jdbc.sql("SELECT id FROM plans" + ("self".equals(source) ? " WHERE on_sale" : "")).query(String.class).list();
     String planId = Check.oneOf(b.get("planId"), "Plan", planIds);
     String type = Check.oneOf(b.getOrDefault("businessType", "food_court"), "Business type", List.of("food_court", "restaurant"));
     String location = Check.str(b.get("location"), "Location", 120, true);
     String email = Check.email(b.get("adminEmail"));
-    String adminName = Check.str(b.get("adminName"), "Your name", 80);
+    String adminName = Check.name(b.get("adminName"), "Your name", 80);
     // The platform can leave the password out: the owner is emailed a link to choose their own (see PlatformController).
     boolean invite = "platform".equals(source) && (b.get("adminPassword") == null || "".equals(b.get("adminPassword")));
     String hash = passwords.encode(invite ? UUID.randomUUID() + "-unusable"

@@ -26,6 +26,15 @@ public final class Check {
     return str(v, name, max, false);
   }
 
+  private static final Pattern LINK = Pattern.compile("(?i)(https?:|www\\.|://|\\.[a-z]{2,}/)");
+
+  /** A person's or business's name. Names go into emails we send, so one may not carry a web link. */
+  public static String name(Object v, String name, int max) {
+    String s = str(v, name, max);
+    if (LINK.matcher(s).find()) throw ApiException.bad(name + " cannot contain a web link");
+    return s;
+  }
+
   public static int integer(Object v, String name, long min, long max) {
     if (!(v instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue()) || n.longValue() < min || n.longValue() > max) {
       throw ApiException.bad(name + " must be a whole number between " + min + " and " + max);

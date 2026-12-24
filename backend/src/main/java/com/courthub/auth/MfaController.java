@@ -55,16 +55,19 @@ public class MfaController {
     return jdbc.sql("SELECT * FROM users WHERE id = ?").param(id).query(UserRow.class).single();
   }
 
-  /** Signed in as a platform owner (two-factor may not be set up yet). */
+  /** A platform owner (who must use two-factor) or a business owner or manager (who may); it may not be set up yet. */
   private static Auth.CurrentUser owner(HttpServletRequest req) {
     Auth.CurrentUser cu = Auth.require(req);
-    if (!cu.is("platform_admin")) throw ApiException.forbidden();
+    if (!cu.user().canUseTwoFactor()) throw ApiException.forbidden();
     return cu;
   }
 
-  /** Changing methods once two-factor is on needs it confirmed recently (and, so, a session started with it). */
+  /**
+   * Changing methods needs a recent confirmation. The one exception is a new platform owner's first method: they can do
+   * nothing else until it is added.
+   */
   private static void canChange(HttpServletRequest req, Auth.CurrentUser cu) {
-    if (cu.user().mfaEnabledAt() != null) Auth.requireFresh(req);
+    if (cu.user().mfaEnabledAt() != null || !cu.is("platform_admin")) Auth.requireFresh(req);
   }
 
   // ---------- Second step of signing in ----------
@@ -84,7 +87,7 @@ public class MfaController {
     tf.verify(u, b, "login");
     tokens.consume(b.get("mfaToken"), "mfa_login");
     guard.succeeded(u);
-    Map<String, Object> out = new HashMap<>(auth.session(fresh(u.id()), now()));
+    Map<String, Object> out = new HashMap<>(auth.session(fresh(u.id()), now(), null));
     out.put("recoveryLeft", tf.status(u.id()).get("recoveryLeft"));
     return out;
   }
@@ -97,14 +100,20 @@ public class MfaController {
     return tf.passkeyGetOptions(cu.user(), "confirm");
   }
 
-  /** {method, code | credential}: renews this session's two-factor time, for the next 15 minutes of changes. */
+  /** {method, code | credential}, or {method: password, password} without two-factor: renews this session's two-factor time, for the next 15 minutes of changes. */
   @PostMapping("/confirm")
   public Map<String, Object> confirm(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
     Auth.CurrentUser cu = owner(req);
-    if (cu.user().mfaEnabledAt() == null) throw new ApiException(403, "Set up two-factor sign-in first.", "MFA_SETUP_REQUIRED");
-    tf.verify(cu.user(), Check.body(body), "confirm");
+    Map<String, Object> b = Check.body(body);
+    if (cu.user().mfaEnabledAt() != null) {
+      tf.verify(cu.user(), b, "confirm");
+    } else if (cu.is("platform_admin")) {
+      throw new ApiException(403, "Set up two-factor sign-in first.", "MFA_SETUP_REQUIRED");
+    } else {
+      auth.checkPassword(cu.user(), Check.str(b.get("password"), "Password", 200), "That password is not right");
+    }
     jdbc.sql("UPDATE users SET failed_logins = 0 WHERE id = ?").param(cu.user().id()).update();
-    return auth.session(cu.user(), now());
+    return auth.session(cu.user(), now(), Auth.sessionId(req));
   }
 
   // ---------- Setting up and managing ----------
@@ -182,7 +191,7 @@ public class MfaController {
     Map<String, Object> out = new HashMap<>();
     if (recoveryCodes != null) {
       guard.succeeded(cu.user());
-      out.putAll(auth.session(fresh(cu.user().id()), now()));
+      out.putAll(auth.session(fresh(cu.user().id()), now(), null));
       out.put("recoveryCodes", recoveryCodes);
     }
     out.put("status", tf.status(cu.user().id()));

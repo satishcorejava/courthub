@@ -6,6 +6,7 @@ import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import Customer from './pages/Customer.jsx';
 import { AskHost, ConnectionBar, ErrorBoundary, Problem, Wait } from './ui.jsx';
+import { AppVersion } from './components/InstallApp.jsx';
 import { pageTitle } from './titles.js';
 
 // Each area is its own download: a customer ordering lunch doesn't fetch the staff app or the console.
@@ -55,6 +56,7 @@ export default function App() {
     <>
       {!kiosk && !board && <a className="skip" href="#main" onClick={e => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a>}
       <ConnectionBar />
+      <AppVersion />
       {!bare && <Header />}
       <main id="main" ref={main} tabIndex={-1}>
         {meFailed && /^\/(staff|console|login)/.test(path) ? <Problem error="We couldn't reach CourtHub to check who is signed in. You have not been signed out." retry={start} /> : <ErrorBoundary at={path}>

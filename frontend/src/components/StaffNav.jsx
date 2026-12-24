@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router';
 import { useApp } from '../app-context.jsx';
 import { roleLabel } from '../lib.js';
 import Icon from './Icon.jsx';
+import { InstallButton } from './InstallApp.jsx';
 
 const on = ({ isActive }) => (isActive ? 'on' : '');
 
@@ -45,6 +46,7 @@ export default function StaffNav({ groups, main, base = '/staff', name, mark, ro
       <nav className="sidenav" aria-label="Sections">
         <div className="biz">{t.logo ? <img src={t.logo} alt="" /> : <span className="logo-mark">{mark || t.name[0]}</span>}<span>{t.name}</span></div>
         <div className="nav-scroll" ref={side}>{list}</div>
+        <InstallButton className="nav-install ghost" />
         <div className="nav-user">
           <span className="nav-who" title={me.user.email}><b>{me.user.name}</b><small>{roleName}</small></span>
           <button className="ghost icon-btn" onClick={leave} aria-label="Sign out" title="Sign out"><Icon name="logout" /></button>
@@ -62,6 +64,7 @@ export default function StaffNav({ groups, main, base = '/staff', name, mark, ro
             <div className="more-group" key={g.title}><div className="nav-title">{g.title}</div>
               <div className="more-grid">{g.items.map(i => <Item key={i.key} item={i} base={base} onClick={close} />)}</div></div>
           ))}
+          <InstallButton className="nav-install" onClick={close} />
           <div className="nav-user">
             <span className="nav-who"><b>{me.user.name}</b><small>{me.user.email}</small></span>
             <button onClick={leave}><Icon name="logout" />Sign out</button>

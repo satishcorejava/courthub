@@ -4,6 +4,8 @@ import { useLive, usePageBrand } from '../app-context.jsx';
 import { useWakeLock } from '../hooks.js';
 import { api } from '../lib.js';
 import Icon from '../components/Icon.jsx';
+import { InstallButton } from '../components/InstallApp.jsx';
+import { installed } from '../pwa.js';
 import { Wait } from '../ui.jsx';
 
 /** Fewer numbers, bigger numbers: readable from across the hall whatever the queue. */
@@ -54,8 +56,9 @@ export default function Board({ slug: siteSlug }) {
       <div className="tv-top">
         {court.logo ? <img src={court.logo} alt="" /> : <span className="logo-mark" aria-hidden="true">{court.name[0]}</span>}
         <h1>{court.name}</h1>
-        {!full && document.fullscreenEnabled && (
+        {!full && !installed() && document.fullscreenEnabled && (
           <button className="tv-full" onClick={() => document.documentElement.requestFullscreen().catch(() => {})}><Icon name="expand" />Full screen</button>)}
+        <InstallButton className="tv-full" />
         <Clock />
       </div>
       <div className="tv-cols">

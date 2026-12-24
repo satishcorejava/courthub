@@ -35,6 +35,13 @@ export function AppProvider({ children }) {
     await Promise.all([api('/site').then(s => { setSite(s); setStartError(null); }, setStartError), refreshMe()]);
   }, [refreshMe]);
   useEffect(() => { start(); }, [start]);
+  // Opened without a connection: try again by itself as soon as there is one.
+  const stuck = !!startError || me === false;
+  useEffect(() => {
+    if (!stuck) return undefined;
+    window.addEventListener('online', start);
+    return () => window.removeEventListener('online', start);
+  }, [stuck, start]);
 
   const brand = pageBrand || (site?.mode === 'tenant' ? site.brand : null);
   useEffect(() => applyBrand(brand), [brand]);

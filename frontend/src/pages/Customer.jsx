@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useApp, useLive, usePageBrand } from '../app-context.jsx';
+import { useCartCheck } from '../hooks.js';
+import { FormError } from '../ui.jsx';
 import { api, itemText, MENU_LANGS, money, store, razorpayCheckout } from '../lib.js';
 import { billLabels, errorText, optionLabels, translator } from '../i18n.js';
 import { cartKey, OptionPicker, orderLine, resolveLine } from '../options.jsx';
 import { BillRows, cartBill } from '../bill.jsx';
 import StoreMenu, { CartLines } from '../components/StoreMenu.jsx';
-import { LangSelect, OrderPanel, OrderStatus, StoreHero, StoreSkeleton } from '../components/StoreParts.jsx';
+import { LangSelect, OrderPanel, OrderStatus, StoreHero, StoreProblem, StoreSkeleton } from '../components/StoreParts.jsx';
 
 const METHOD_KEY = { upi: 'methodUpi', card: 'methodCard', cash: 'methodCash' };
 
@@ -15,7 +17,8 @@ export default function Customer({ slug: siteSlug }) {
   const slug = useParams().slug || siteSlug;
   const { toast } = useApp();
   const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
+  const [refused, setRefused] = useState(''); // why the last checkout did not go through
   const [sheet, setSheet] = useState(false); // phones: the order sheet is open
   // Menu language: the customer's last choice, else their phone/browser language (te-IN, ta, hi, kn...).
   const [langPick, setLangPick] = useState(() => store.get('ch.lang', null)
@@ -29,17 +32,18 @@ export default function Customer({ slug: siteSlug }) {
   const [modal, setModal] = useState(null); // { kind: 'pay' | 'placed', order, payment, token }
 
   const loadMenu = useCallback(() => api(`/public/courts/${encodeURIComponent(slug)}`)
-    .then(d => { setData(d); setError(''); })
-    .catch(e => setError(e.message)), [slug]);
+    .then(d => { setData(d); setError(null); }, setError), [slug]);
   useEffect(() => { loadMenu(); }, [loadMenu]);
   // Sections with serving hours (Breakfast 7–11 am) come and go: look again every few minutes.
   useEffect(() => { const id = setInterval(() => { if (!document.hidden) loadMenu(); }, 300000); return () => clearInterval(id); }, [loadMenu]);
 
   const refreshTracked = useCallback(async (list = tracked) => {
-    const views = await Promise.all(list.map(t => api(`/public/orders/${t.id}?token=${t.token}`).then(r => r.order).catch(() => null)));
-    const live = views.filter(v => v && v.status !== 'collected');
-    setTrackedViews(live);
-    const kept = list.filter(t => live.some(v => v.id === t.id));
+    const views = await Promise.all(list.map(t => api(`/public/orders/${t.id}?token=${t.token}`).then(r => r.order,
+      e => ([403, 404].includes(e.status) ? null : 'unknown')))); // no connection says nothing about the order: keep it
+    const kept = list.filter((t, i) => views[i] === 'unknown' || (views[i] && views[i].status !== 'collected'));
+    const live = views.filter(v => v && v !== 'unknown' && v.status !== 'collected');
+    setTrackedViews(old => list.map((t, i) => (views[i] === 'unknown' ? old.find(v => v.id === t.id) : views[i]))
+      .filter(v => v && v.status !== 'collected'));
     setTracked(kept);
     store.set(`ch.orders.${slug}`, kept);
     return live;
@@ -55,12 +59,14 @@ export default function Customer({ slug: siteSlug }) {
       if (ev.status === 'ready' && before !== 'ready') toast(translator(store.get('ch.lang', 'en'))('readyToast', { n: ev.number }));
     },
     menu: loadMenu,
+    resync: () => { loadMenu(); refreshTracked(); },
   });
 
   const c = data?.court;
   usePageBrand(c && { slug: c.slug, name: c.name, logo: c.logo, color: c.color, whiteLabel: c.whiteLabel });
 
   const itemById = useMemo(() => new Map((data?.items || []).map(i => [i.id, i])), [data]);
+  const [gone, seen] = useCartCheck(!!data, cart, itemById, setCart, resolveLine);
   const lines = Object.entries(cart).map(([k, qty]) => resolveLine(k, qty, itemById)).filter(l => l && l.ok);
   const inCart = id => lines.reduce((a, l) => a + (l.item.id === id ? l.qty : 0), 0);
   const bill = cartBill(c, lines, { parcel: true }); // pickup orders are packed
@@ -68,7 +74,7 @@ export default function Customer({ slug: siteSlug }) {
 
   useEffect(() => { if (!count) setSheet(false); }, [count]);
 
-  if (error) return <div className="card empty"><h2>{error}</h2></div>;
+  if (!data && error) return <StoreProblem message={errorText(translator(langPick), error)} retry={loadMenu} t={translator(langPick)} />;
   if (!data) return <StoreSkeleton />;
 
   const isRestaurant = c.businessType === 'restaurant';
@@ -114,6 +120,8 @@ export default function Customer({ slug: siteSlug }) {
   const checkout = async e => {
     e.preventDefault();
     setBusy(true);
+    setRefused('');
+    seen();
     store.set('ch.name', form.customerName);
     const notify = notifyChannels.includes(form.notifyChannel) ? form.notifyChannel : 'none';
     if (notify !== 'none') store.set('ch.phone', form.customerPhone);
@@ -133,19 +141,23 @@ export default function Customer({ slug: siteSlug }) {
       else showPlaced(res.order);
     } catch (err) {
       if (err.code === 'ITEM_UNAVAILABLE') loadMenu();
-      toast(errorText(t, err), true);
+      setRefused(errorText(t, err));
     } finally {
       setBusy(false);
     }
   };
 
   const payNow = async order => {
+    if (busy) return;
+    setBusy(true);
     const tr = tracked.find(x => x.id === order.id);
     try {
       const r = await api(`/public/orders/${order.id}/pay`, { method: 'POST', body: { token: tr.token } });
       await startPay(order, r.payment, tr.token);
     } catch (err) {
       toast(errorText(t, err), true);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -168,6 +180,7 @@ export default function Customer({ slug: siteSlug }) {
         </div>
 
         <OrderPanel open={sheet} onClose={() => setSheet(false)} label={t('yourOrder')} closeLabel={t('backToMenu')}>
+          {gone && <div className="banner warn" role="alert"><span>{t('cartGone')}</span></div>}
           {lines.length === 0 ? <p className="muted st-none">{isRestaurant ? t('emptyRestaurant') : t('emptyCourt')}</p> : (
             <>
               <CartLines lines={lines} data={data} lang={lang} t={t} onAdd={add} onDec={dec} />
@@ -199,9 +212,10 @@ export default function Customer({ slug: siteSlug }) {
                     <span className="small muted">{t('mobileHint')}</span>
                   </label>
                 )}
+                <FormError>{refused}</FormError>
                 <div className="st-go">
-                  <button className="primary lg" type="submit" disabled={busy}>
-                    {method === 'cash' ? t('placeCash', { amount: money(bill.totalCents, c.currency) }) : t('payAmount', { amount: money(bill.totalCents, c.currency) })}
+                  <button className="primary lg" type="submit" disabled={busy || paused}>
+                    {paused ? t('pausedTitle') : busy ? t('placing') : method === 'cash' ? t('placeCash', { amount: money(bill.totalCents, c.currency) }) : t('payAmount', { amount: money(bill.totalCents, c.currency) })}
                   </button>
                 </div>
               </form>

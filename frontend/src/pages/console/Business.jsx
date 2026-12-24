@@ -6,8 +6,9 @@ import { ago, api, money, terms } from '../../lib.js';
 import { FeaturesPanel } from '../PlatformFeatures.jsx';
 import { Log } from './Activity.jsx';
 import { daysTo, STATES, stateOf } from './state.js';
+import { ask, Wait } from '../../ui.jsx';
 
-const day = iso => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const day = iso => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const BILLED = { manual: 'By invoice', trialing: 'Free trial', authenticated: 'Subscribed, first payment due when the trial ends', active: 'Subscription',
   past_due: 'Subscription, last payment failed', halted: 'Subscription stopped after failed payments', cancelled: 'Subscription cancelled' };
 
@@ -18,8 +19,7 @@ export default function Business() {
   const act = useAction();
   const [d, reload, error] = useData(`/platform/tenants/${id}`);
   const [ver, setVer] = useState(0); // reloads entitlements after a plan change
-  if (error) return <div className="card empty">{error.message} <Link to="/console/businesses">All businesses</Link></div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <><p><Link to="/console/businesses">← Businesses</Link></p><Wait error={error} retry={reload} /></>;
   const t = d.tenant;
   const [label, pill] = STATES[stateOf(t)];
   const patch = async (body, msg) => {
@@ -29,7 +29,7 @@ export default function Business() {
     setVer(v => v + 1);
   };
   const sendLink = act(async m => {
-    if (!window.confirm(`Email ${m.email} a link to choose a new password? It works for 1 hour. Their current password keeps working until they use it.`)) return;
+    if (!await ask(`Email ${m.email} a link to choose a new password? It works for 1 hour. Their current password keeps working until they use it.`, 'Send link', { danger: false })) return;
     await api(`/platform/tenants/${id}/managers/${m.id}/sign-in-link`, { method: 'POST' });
     toast(`Link sent to ${m.email}`);
     reload();
@@ -38,7 +38,7 @@ export default function Business() {
   return (
     <>
       <Link className="con-back" to="/console/businesses">← Businesses</Link>
-      <div className="page-head"><div><h2>{t.name} <span className={`pill ${pill}`}>{label}</span></h2>
+      <div className="page-head"><div><h1>{t.name} <span className={`pill ${pill}`}>{label}</span></h1>
         <p className="muted small">{[terms(t.businessType).Place, t.location, `joined ${day(t.createdAt)}`, t.signupSource === 'self' && 'signed up themselves'].filter(Boolean).join(' · ')}</p></div>
         <a className="btn" href={`/c/${t.slug}`} target="_blank" rel="noreferrer">Open its menu ↗</a></div>
 

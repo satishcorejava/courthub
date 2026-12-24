@@ -4,6 +4,7 @@ import { useApp } from '../app-context.jsx';
 import { useAction, useData } from '../hooks.js';
 import { api } from '../lib.js';
 import { PickTable } from './Floor.jsx';
+import { ask, FormError, Wait } from '../ui.jsx';
 
 export const STATUS = {
   requested: ['To confirm', 'warn'], booked: ['Booked', 'ok'], seated: ['Arrived', 'info'],
@@ -44,8 +45,7 @@ export default function Reservations() {
   }, [reload]);
   useEffect(() => { try { localStorage.setItem('ch.bkview', view); } catch { /* fine */ } }, [view]);
 
-  if (err) return <div className="card empty">{err.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={err} retry={reload} />;
   const tz = d.timeZone;
   const day = d.date;
   const active = d.reservations.filter(r => ['requested', 'booked'].includes(r.status));
@@ -69,31 +69,31 @@ export default function Reservations() {
   return (
     <div className="bookings">
       <div className="bk-bar">
-        <h3>Bookings</h3>
+        <h1>Bookings</h1>
         <div className="row">
-          <button aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>‹</button>
+          <button className="icon-btn" aria-label="Previous day" onClick={() => setDate(addDays(day, -1))}>‹</button>
           <button aria-pressed={day === d.today} className={day === d.today ? 'on' : ''} onClick={() => setDate(d.today)}>Today</button>
-          <button aria-label="Next day" onClick={() => setDate(addDays(day, 1))}>›</button>
+          <button className="icon-btn" aria-label="Next day" onClick={() => setDate(addDays(day, 1))}>›</button>
           <input type="date" aria-label="Day" value={day} onChange={e => e.target.value && setDate(e.target.value)} />
         </div>
-        <div className="seg" role="tablist" aria-label="View">
-          <button role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>List</button>
-          <button role="tab" aria-selected={view === 'tables'} className={view === 'tables' ? 'on' : ''} onClick={() => setView('tables')}>By table</button>
+        <div className="seg" role="group" aria-label="View">
+          <button aria-pressed={view === 'list'} className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>List</button>
+          <button aria-pressed={view === 'tables'} className={view === 'tables' ? 'on' : ''} onClick={() => setView('tables')}>By table</button>
         </div>
         <button className="primary" onClick={() => setEditing({})}>+ New booking</button>
       </div>
 
       {d.requests.length > 0 && (
         <div className="card bk-requests" aria-live="polite">
-          <h4>🌐 Online requests to confirm ({d.requests.length})</h4>
+          <h4>Online requests to confirm ({d.requests.length})</h4>
           {d.requests.map(r => (
             <div key={r.id} className="bk-req">
-              <div><b>{dayTitle(localParts(r.startsAt, tz).date, d.today)}, {hm(r.startsAt, tz)}</b> · {r.guestName} · 👥 {r.party}
+              <div><b>{dayTitle(localParts(r.startsAt, tz).date, d.today)}, {hm(r.startsAt, tz)}</b> · {r.guestName} · {r.party} guests
                 {r.tableLabel && <> · {r.tableLabel}</>}{r.notes && <div className="small muted">“{r.notes}”</div>}</div>
               <div className="row">
                 <button className="primary" onClick={() => change(r, { status: 'booked' }, `Confirmed ${r.guestName}'s booking`)}>Confirm</button>
                 <button onClick={() => setEditing(r)}>Change…</button>
-                <button className="danger" onClick={() => window.confirm(`Decline ${r.guestName}'s request? They will be told it is cancelled.`)
+                <button className="danger" onClick={async () => await ask(`Decline ${r.guestName}'s request? They will be told it is cancelled.`, 'Decline')
                   && change(r, { status: 'cancelled' }, 'Request declined')}>Decline</button>
               </div>
             </div>
@@ -114,7 +114,7 @@ export default function Reservations() {
               <div key={r.id} className={`card bk-row st-${r.status}`}>
                 <div className="bk-time"><b>{hm(r.startsAt, tz)}</b><span className="small muted">to {hm(r.endsAt, tz)}</span></div>
                 <div className="bk-who">
-                  <div><b>{r.guestName}</b> <span className="muted">· 👥 {r.party} · R{r.number}</span>{r.source === 'online' && <span className="pill sm">online</span>}</div>
+                  <div><b>{r.guestName}</b> <span className="muted">· {r.party} guests · R{r.number}</span>{r.source === 'online' && <span className="pill sm">online</span>}</div>
                   <div className="small muted">{r.phone || 'no phone'}{r.notifyChannel !== 'none' && ` · ${r.notifyChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'} updates`}</div>
                   {r.notes && <div className="small">“{r.notes}”</div>}
                 </div>
@@ -128,8 +128,8 @@ export default function Reservations() {
                     <button className="primary" onClick={() => arrived(r)}>Arrived</button>
                     <button onClick={() => setEditing(r)}>Change</button>
                     {r.status === 'requested' && <button onClick={() => change(r, { status: 'booked' }, 'Confirmed')}>Confirm</button>}
-                    <button onClick={() => change(r, { status: 'no_show' }, `${r.guestName} marked no-show`)}>No-show</button>
-                    <button className="danger" onClick={() => window.confirm(`Cancel ${r.guestName}'s booking?`) && change(r, { status: 'cancelled' }, 'Booking cancelled')}>Cancel</button>
+                    <button onClick={async () => await ask(`Mark ${r.guestName} as a no-show? Their table is freed for others.`, 'No-show') && change(r, { status: 'no_show' }, `${r.guestName} marked no-show`)}>No-show</button>
+                    <button className="danger" onClick={async () => await ask(`Cancel ${r.guestName}'s booking?`, 'Cancel booking', { cancel: 'Keep it' }) && change(r, { status: 'cancelled' }, 'Booking cancelled')}>Cancel</button>
                   </>}
                   {['cancelled', 'no_show'].includes(r.status) && <button onClick={() => change(r, { status: 'booked' }, 'Booking restored')}>Restore</button>}
                   {r.status === 'seated' && <button onClick={() => nav('/staff/floor')}>Open on Floor</button>}
@@ -142,7 +142,7 @@ export default function Reservations() {
 
       {editing && <BookingForm d={d} booking={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
       {seating && (
-        <PickTable title={`Seat ${seating.guestName} (👥 ${seating.party})`} note="Choose the table they are sitting at. Its bill opens on the Floor."
+        <PickTable title={`Seat ${seating.guestName} (${seating.party} guests)`} note="Choose the table they are sitting at. Its bill opens on the Floor."
           tables={d.tables.filter(t => t.seats >= seating.party)} empty="No table seats this many guests."
           onPick={t => seat(seating, t.id)} onClose={() => setSeating(null)} />
       )}
@@ -169,7 +169,7 @@ function Timeline({ d, rows, onOpen, onNew }) {
         <div className="tl-track">{hours.map(h => <span key={h} style={{ left: pct(h * 60) }}>{h % 12 || 12}{h < 12 ? 'am' : 'pm'}</span>)}</div></div>
       {d.tables.map(t => (
         <div key={t.id} className="tl-row">
-          <div className="tl-name"><b>{t.label}</b><span className="small muted">🪑 {t.seats}</span></div>
+          <div className="tl-name"><b>{t.label}</b><span className="small muted">{t.seats} seats</span></div>
           <div className="tl-track" onClick={e => {
             if (e.target !== e.currentTarget) return;
             const box = e.currentTarget.getBoundingClientRect();
@@ -263,7 +263,7 @@ function BookingForm({ d, booking, onClose, onSaved }) {
               <option value="none">No messages</option>
             </select></label>
         )}
-        {error && <div className="banner warn" role="alert"><span>{error}</span></div>}
+        <FormError>{error}</FormError>
         <div className="row"><button className="primary" disabled={busy}>{isNew ? 'Book' : 'Save'}</button><button type="button" onClick={onClose}>Close</button></div>
       </form>
     </div>

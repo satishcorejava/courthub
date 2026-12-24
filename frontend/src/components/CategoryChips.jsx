@@ -37,7 +37,7 @@ export function SectionHead({ g, id, lang, t }) {
     <h2 className="menu-sec-h" id={id} lang={name !== g.name && g.id !== 'more' ? lang : undefined}>
       {g.imageUrl ? <img className="sec-ic" src={g.imageUrl} alt="" loading="lazy" />
         : g.emoji && <span className={`sec-ic ${g.color ? 'tinted' : 'plain'}`} style={g.color ? { '--c': g.color } : undefined} aria-hidden="true">{g.emoji}</span>}
-      <span className="sec-name">{name}{hours && <small lang="en">🕒 {hours}</small>}{hint && <small>{hint}</small>}</span>
+      <span className="sec-name">{name}{hours && <small lang="en">{hours}</small>}{hint && <small>{hint}</small>}</span>
       {g.isAvailable === false && <span className="pill">{t('soldOut')}</span>}
     </h2>
   );

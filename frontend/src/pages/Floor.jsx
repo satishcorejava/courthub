@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useApp } from '../app-context.jsx';
-import { useAction, useData } from '../hooks.js';
-import { api, dishEmoji, money } from '../lib.js';
+import { useAction, useData, useSubmit } from '../hooks.js';
+import { api, dishEmoji, draft as keep, money } from '../lib.js';
 import { PrintArea, UpiQr } from './Counter.jsx';
 import TableUpiQrWait from './TableUpiQrWait.jsx';
 import { BillHead, BillRows } from '../bill.jsx';
 import { hoursText } from '../menuGroups.js';
 import { cartKey, hasOptions, OptionPicker, orderLine, resolveLine } from '../options.jsx';
+import Icon from '../components/Icon.jsx';
+import { ask, FormError, Problem, Wait } from '../ui.jsx';
 
 const hm = (iso, timeZone) => new Intl.DateTimeFormat('en-IN', { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 
@@ -23,7 +26,7 @@ const fromCents = c => (c / 100).toFixed(2);
 /** The floor: every table at a glance, live. Tap a table to seat guests, order, serve and settle. */
 export default function Floor() {
   const [d, reload, err] = useData('/tables/floor');
-  const [menu] = useData(d ? '/tables/menu' : null);
+  const [menu, reloadMenu, menuError] = useData(d ? '/tables/menu' : null);
   const [openId, setOpenId] = useState(null);
   const [area, setArea] = useState('all');
   const [, setTick] = useState(0);
@@ -50,12 +53,11 @@ export default function Floor() {
   });
   const arrived = b => (b.tableId ? seatArrival(b) : setSeatBooking(b));
 
-  if (err) return <div className="card empty">{err.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={err} retry={reload} />;
   const tz = d.business.timeZone;
   const dueSoon = (d.arrivals || []).filter(b => new Date(b.startsAt) - Date.now() < 45 * 60000);
   if (!d.tables.length) {
-    return <div className="card empty">No tables yet. {d.role === 'court_admin' ? 'Add them on the Tables tab.' : 'Ask the owner to add them.'}</div>;
+    return <><h1 className="pg-title">Floor</h1><div className="card empty"><h2>No tables yet</h2>{d.role === 'court_admin' ? <Link className="btn primary" to="/staff/tables">Add tables</Link> : <p>Ask the owner to add them.</p>}</div></>;
   }
   const open = d.tables.find(t => t.id === openId);
   const shown = d.tables.filter(t => area === 'all' || (t.area || 'Tables') === area);
@@ -65,11 +67,11 @@ export default function Floor() {
   return (
     <div className="floor">
       <div className="floor-bar">
-        <h3>Floor</h3>
+        <h1>Floor</h1>
         <span className="pill">{busy} of {d.tables.length} occupied</span>
-        <div className="chips" role="tablist" aria-label="Areas">
+        <div className="chips" role="group" aria-label="Areas">
           {areas.length > 1 && ['all', ...areas].map(a => (
-            <button key={a} role="tab" aria-selected={area === a} className={`tab sm ${area === a ? 'on' : ''}`} onClick={() => setArea(a)}>
+            <button key={a} aria-pressed={area === a} className={`tab sm ${area === a ? 'on' : ''}`} onClick={() => setArea(a)}>
               {a === 'all' ? 'All areas' : a}</button>
           ))}
         </div>
@@ -80,12 +82,12 @@ export default function Floor() {
 
       {dueSoon.length > 0 && (
         <div className="arrivals" aria-live="polite">
-          <span className="small muted">📅 Arriving</span>
+          <span className="small muted"><Icon name="bookings" /> Arriving</span>
           {dueSoon.map(b => {
             const late = new Date(b.startsAt) < Date.now() - 5 * 60000;
             return (
               <div key={b.id} className={`arr ${late ? 'late' : ''}`}>
-                <span><b>{hm(b.startsAt, tz)}</b> {b.guestName} · 👥 {b.party} · {b.tableLabel || 'no table'}{late && ' · late'}</span>
+                <span><b>{hm(b.startsAt, tz)}</b> {b.guestName} · {b.party} guests · {b.tableLabel || 'no table'}{late && ' · late'}</span>
                 <button className="primary sm" onClick={() => arrived(b)}>Arrived</button>
               </div>
             );
@@ -98,10 +100,10 @@ export default function Floor() {
           {attention.map(t => (
             <button key={t.id} className="att" onClick={() => setOpenId(t.id)}>
               <b>{t.label}</b>
-              {t.callKind === 'waiter' && <span>🙋 Calling the waiter</span>}
-              {t.callKind === 'bill' && <span>🧾 Wants the bill</span>}
-              {t.heldRounds > 0 && <span>📱 Guest order to confirm</span>}
-              {t.status === 'ready' && <span>🔔 Food ready to serve</span>}
+              {t.callKind === 'waiter' && <span><Icon name="bell" />Calling the waiter</span>}
+              {t.callKind === 'bill' && <span><Icon name="orders" />Wants the bill</span>}
+              {t.heldRounds > 0 && <span><Icon name="phone" />Guest order to confirm</span>}
+              {t.status === 'ready' && <span><Icon name="check" />Food ready to serve</span>}
             </button>
           ))}
         </div>
@@ -115,17 +117,17 @@ export default function Floor() {
               <button key={t.id} className={`tcard ${STATUS[t.status][1]}`} onClick={() => setOpenId(t.id)}
                 aria-label={`Table ${t.label}, ${STATUS[t.status][0]}${t.callKind === 'bill' ? ', asking for the bill' : t.callKind ? ', calling the waiter' : ''}${t.heldRounds > 0 ? ', guest order waiting for OK' : ''}${t.orderId ? `, bill ${money(t.totalCents, d.business.currency)}` : ''}`}>
                 <div className="tc-top"><b className="tc-label">{t.label}</b>
-                  {(t.callKind || t.heldRounds > 0) && <span className="tc-alert" aria-hidden="true">{t.callKind === 'bill' ? '🧾' : t.heldRounds > 0 ? '📱' : '🙋'}</span>}</div>
+                  {(t.callKind || t.heldRounds > 0) && <span className="tc-alert" aria-hidden="true"><Icon name={t.callKind === 'bill' ? 'orders' : t.heldRounds > 0 ? 'phone' : 'bell'} /></span>}</div>
                 <div className="tc-status">{STATUS[t.status][0]}</div>
                 {t.orderId ? (
                   <>
-                    <div className="tc-meta">{t.guests ? `👥 ${t.guests}` : `🪑 ${t.seats}`} · ⏱ {since(t.openedAt)}</div>
+                    <div className="tc-meta">{t.guests ? `${t.guests} guest${t.guests === 1 ? '' : 's'}` : `${t.seats} seats`} · {since(t.openedAt)}</div>
                     <div className="tc-meta"><b>{money(t.totalCents, d.business.currency)}</b>{t.billPrintedAt && ' · bill given'}</div>
                     {t.waiterName && <div className="tc-meta muted">{t.waiterName}</div>}
                   </>
-                ) : <div className="tc-meta muted">🪑 {t.seats} seats</div>}
+                ) : <div className="tc-meta muted">{t.seats} seats</div>}
                 {t.booking && (
-                  <div className={`tc-book ${t.orderId ? 'clash' : ''}`}>📅 {hm(t.booking.startsAt, tz)} {t.booking.guestName} · {t.booking.party}</div>
+                  <div className={`tc-book ${t.orderId ? 'clash' : ''}`}><Icon name="bookings" />{hm(t.booking.startsAt, tz)} {t.booking.guestName} · {t.booking.party}</div>
                 )}
               </button>
             ))}
@@ -134,26 +136,28 @@ export default function Floor() {
       ))}
 
       {seatBooking && (
-        <PickTable title={`Seat ${seatBooking.guestName} (👥 ${seatBooking.party})`} note="Choose the table they are sitting at."
+        <PickTable title={`Seat ${seatBooking.guestName} (${seatBooking.party} guests)`} note="Choose the table they are sitting at."
           tables={d.tables.filter(t => t.status === 'free' && t.seats >= seatBooking.party)} empty="No free table seats this many guests."
           onPick={t => seatArrival(seatBooking, t.id)} onClose={() => setSeatBooking(null)} />
       )}
-      {open && <TablePanel key={open.id} table={open} floor={d} menu={menu} onClose={() => setOpenId(null)} onChanged={reload} />}
+      {open && <TablePanel key={open.id} table={open} floor={d} menu={menu} menuError={menuError} retryMenu={reloadMenu} onClose={() => setOpenId(null)} onChanged={reload} />}
     </div>
   );
 }
 
 /** One table: seat, order rounds, confirm guest orders, serve, and settle the bill. */
-function TablePanel({ table, floor, menu, onClose, onChanged }) {
+function TablePanel({ table, floor, menu, menuError, retryMenu, onClose, onChanged }) {
   const { toast } = useApp();
   const act = useAction();
   const biz = floor.business;
   const cur = biz.currency;
   const [order, setOrder] = useState(null);
-  const [payments, setPayments] = useState([]);
   const [qrInfo, setQrInfo] = useState({}); // { upiQr: a QR on screen, upiReceivedCents: UPI received by QR }
   const [qrWait, setQrWait] = useState(null); // the UPI QR being paid
-  const [draft, setDraft] = useState({}); // cart key (item, options) → qty for the round being taken
+  const draftKeep = `ch.round.${table.id}.${table.orderId || 'new'}`; // a round belongs to these guests, not to the table
+  const [loadError, setLoadError] = useState(null);
+  const [draft, setDraft] = useState(() => keep.get(draftKeep, {}));
+  useEffect(() => keep.set(draftKeep, Object.fromEntries(Object.entries(draft).filter(([, n]) => n > 0))), [draftKeep, draft]); // cart key (item, options) → qty for the round being taken
   const [picking, setPicking] = useState(null); // item whose size and add-ons are being chosen
   const [q, setQ] = useState('');
   const [stall, setStall] = useState('all');
@@ -169,9 +173,9 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
     try {
       const r = await api(`/tables/seatings/${table.orderId}`);
       setOrder(r.order);
-      setPayments(r.payments || []);
+      setLoadError(null);
       setQrInfo({ upiQr: r.upiQr, upiReceivedCents: r.upiReceivedCents || 0 });
-    } catch { /* the floor reload will show what changed */ }
+    } catch (e) { setLoadError(e); }
   }, [table.orderId]);
   // Reload the bill when anything at the table changes on the floor.
   useEffect(() => { load(); }, [load, table.tickets, table.heldRounds, table.totalCents, table.ready, table.cooking]);
@@ -249,13 +253,13 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
     await api(`/tables/seatings/${order.id}/held/${round}`, { method: 'POST', body: { accept } })));
   const served = act(async t => after(`${t.stallName}: served`, await api(`/tables/tickets/${t.id}/served`, { method: 'POST', body: {} })));
   const voidLine = act(async l => {
-    if (!window.confirm(`Remove ${l.qty} × ${l.name}${l.options ? ` (${l.options})` : ''} from the bill?`)) return;
+    if (!await ask(`Remove ${l.qty} × ${l.name}${l.options ? ` (${l.options})` : ''} from the bill?`, 'Remove')) return;
     await after('Removed from the bill', await api(`/tables/lines/${l.id}`, { method: 'DELETE' }));
   });
   const patch = act(async (body, msg) => { await after(msg, await api(`/tables/seatings/${order.id}`, { method: 'PATCH', body })); return true; });
   const clearCall = act(async () => after('Done', await api(`/tables/${table.id}/call/clear`, { method: 'POST', body: {} })));
   const free = act(async () => {
-    if (!window.confirm(`Free ${table.label}? Nothing is on its bill.`)) return;
+    if (!await ask(`Free ${table.label}? Nothing is on its bill.`, 'Free table', { danger: false })) return;
     await api(`/tables/seatings/${order.id}`, { method: 'DELETE' });
     toast(`${table.label} is free`);
     onChanged();
@@ -281,23 +285,23 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
               {order && <> · Bill #{order.number} · opened {since(order.createdAt)} ago{order.waiterName && ` · ${order.waiterName}`}</>}
             </div>
           </div>
-          <button className="ghost" onClick={onClose} aria-label="Close">✕</button>
+          <button className="ghost" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </div>
 
         {table.callKind && (
           <div className="banner warn">
-            <span>{table.callKind === 'bill' ? '🧾 The guests asked for the bill' : '🙋 The guests are calling the waiter'} · {since(table.callAt)} ago</span>
+            <span>{table.callKind === 'bill' ? 'The guests asked for the bill' : 'The guests are calling the waiter'} · {since(table.callAt)} ago</span>
             <button className="sm" onClick={clearCall}>Seen to</button>
           </div>
         )}
 
         {done && (
           <div className="tp-done">
-            <div className="big-tick" aria-hidden="true">✓</div>
+            <div className="big-tick" aria-hidden="true"><Icon name="check" /></div>
             <h3>Bill #{done.order.number} settled</h3>
             {done.changeCents > 0 && <p className="change">Change to give: <b>{money(done.changeCents, cur)}</b></p>}
-            <div className="row" style={{ justifyContent: 'center' }}>
-              <button className="primary" onClick={() => setPrinting(done)}>🖨 Print receipt</button>
+            <div className="row center">
+              <button className="primary" onClick={() => setPrinting(done)}>Print receipt</button>
               <button onClick={onClose}>Back to the floor</button>
             </div>
           </div>
@@ -305,7 +309,7 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
 
         {!table.orderId && !order && !done && table.booking && (
           <div className="banner info tp-booked">
-            <span>📅 Booked for <b>{hm(table.booking.startsAt, biz.timeZone)}</b>: {table.booking.guestName}, {table.booking.party} guests
+            <span>Booked for <b>{hm(table.booking.startsAt, biz.timeZone)}</b>: {table.booking.guestName}, {table.booking.party} guests
               {table.booking.notes && ` · “${table.booking.notes}”`}</span>
             <button className="primary sm" onClick={seatBooked}>They’re here</button>
           </div>
@@ -325,11 +329,11 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
         )}
 
         {!done && (
-          <div className="tp-tabs" role="tablist">
-            <button role="tab" aria-selected={view === 'order'} className={view === 'order' ? 'on' : ''} onClick={() => { setView('order'); setTimeout(() => search.current?.focus(), 0); }}>
-              ➕ Add items{draftLines.length > 0 && <span className="pill">{draftLines.reduce((n, l) => n + l.qty, 0)}</span>}</button>
-            <button role="tab" aria-selected={view === 'bill'} className={view === 'bill' ? 'on' : ''} onClick={() => setView('bill')} disabled={!order}>
-              🧾 Bill{order && ` · ${money(order.totalCents, cur)}`}</button>
+          <div className="tp-tabs">
+            <button aria-pressed={view === 'order'} className={view === 'order' ? 'on' : ''} onClick={() => { setView('order'); setTimeout(() => search.current?.focus(), 0); }}>
+              Add items{draftLines.length > 0 && <span className="pill">{draftLines.reduce((n, l) => n + l.qty, 0)}</span>}</button>
+            <button aria-pressed={view === 'bill'} className={view === 'bill' ? 'on' : ''} onClick={() => setView('bill')} disabled={!order}>
+              Bill{order && ` · ${money(order.totalCents, cur)}`}</button>
           </div>
         )}
 
@@ -342,10 +346,10 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
                 {[{ id: 'all', name: 'All' }, ...((menu?.categories || []).filter(c => items.some(i => i.categoryId === c.id)).length
                   ? menu.categories.filter(c => items.some(i => i.categoryId === c.id)) : menu?.stalls || [])].map(s => (
                   <button aria-pressed={stall === s.id} key={s.id} className={`tab sm ${stall === s.id ? 'on' : ''} ${s.openNow === false ? 'later' : ''}`} onClick={() => setStall(s.id)}
-                    title={s.openNow === false ? `Served ${hoursText(s.hours)}; guests don't see it now` : undefined}>{s.emoji} {s.name}{s.openNow === false && ' 🕒'}</button>
+                    title={s.openNow === false ? `Served ${hoursText(s.hours)}; guests don't see it now` : undefined}>{s.emoji} {s.name}</button>
                 ))}
               </div>
-              {!menu && <div className="muted small">Loading the menu…</div>}
+              {!menu && <Wait error={menuError} retry={retryMenu} label="Loading the menu…" />}
               <div className="tp-items">
                 {found.map(i => (
                   <button key={i.id} className={`tp-item ${i.isAvailable ? '' : 'off'} ${offHours(i) ? 'later' : ''}`} onClick={() => addItem(i)} disabled={!i.isAvailable}>
@@ -377,14 +381,15 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
           </div>
         )}
 
+        {!done && view === 'bill' && !order && table.orderId && (loadError ? <Problem error={loadError} retry={load} /> : <Wait />)}
         {!done && view === 'bill' && order && (
           <div className="tp-bill">
             {rounds.length === 0 && <p className="muted">Nothing ordered yet. Use “Add items”.</p>}
             {rounds.map(r => (
               <div key={r.round} className={`round ${r.held ? 'held' : ''}`}>
                 <div className="row between">
-                  <b>Round {r.round}{r.held && ' · 📱 from the guests’ phone'}</b>
-                  <span className="small muted">{new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <b>Round {r.round}{r.held && ' · from the guests’ phone'}</b>
+                  <span className="small muted">{new Date(r.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
                 {r.tickets.map(t => (
                   <div key={t.id} className="rt">
@@ -402,15 +407,15 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
                       <div key={l.id} className="bl">
                         <span>{l.qty} × {l.name}{l.options && <em className="bl-opts">{l.options}</em>}</span>
                         <span className="num">{money(l.qty * l.unitPriceCents, cur)}
-                          {!r.held && <button className="ghost sm void" onClick={() => voidLine(l)} aria-label={`Remove ${l.name}`} title="Remove from the bill">✕</button>}</span>
+                          {!r.held && <button className="ghost sm void" onClick={() => voidLine(l)} aria-label={`Remove ${l.name}`} title="Remove from the bill"><Icon name="close" /></button>}</span>
                       </div>
                     ))}
                   </div>
                 ))}
                 {r.held && (
                   <div className="row">
-                    <button className="primary sm" onClick={() => decide(r.round, true)}>✓ Send to kitchen</button>
-                    <button className="sm danger" onClick={() => decide(r.round, false)}>Remove</button>
+                    <button className="primary sm" onClick={() => decide(r.round, true)}>Send to kitchen</button>
+                    <button className="sm danger" onClick={async () => await ask(`Remove the guests’ order? The kitchen won't make it.`, 'Remove order') && decide(r.round, false)}>Remove</button>
                   </div>
                 )}
               </div>
@@ -430,15 +435,15 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
             </div>
             {qrInfo.upiQr && (
               <div className="banner info">
-                <span>📱 A UPI QR for {money(qrInfo.upiQr.amountCents, cur)} is waiting to be paid.</span>
+                <span>A UPI QR for {money(qrInfo.upiQr.amountCents, cur)} is waiting to be paid.</span>
                 <button className="primary sm" onClick={() => setQrWait(qrInfo.upiQr)}>Show QR</button>
               </div>
             )}
             {qrInfo.upiReceivedCents > 0 && (
-              <div className="banner ok"><span>✓ {money(qrInfo.upiReceivedCents, cur)} received by UPI QR. Settle the rest of the bill.</span></div>
+              <div className="banner ok"><span>{money(qrInfo.upiReceivedCents, cur)} received by UPI QR. Settle the rest of the bill.</span></div>
             )}
             <div className="row tp-pay">
-              <button onClick={printBill} disabled={!billed}>🖨 Print bill</button>
+              <button onClick={printBill} disabled={!billed}>Print bill</button>
               <button className="primary pay-btn" onClick={() => setSheet('settle')} disabled={!billed || rounds.some(r => r.held) || !!qrInfo.upiQr}>
                 Settle {money(order.totalCents - (qrInfo.upiReceivedCents || 0), cur)}</button>
             </div>
@@ -487,7 +492,7 @@ function TablePanel({ table, floor, menu, onClose, onChanged }) {
 export function PickTable({ title, tables, empty, note, onPick, onClose }) {
   return (
     <div className="modal" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="card" style={{ maxWidth: 520, width: '100%' }}>
+      <div className="card">
         <h3>{title}</h3>
         {note && <p className="small muted">{note}</p>}
         {!tables.length && <p className="muted">{empty}</p>}
@@ -525,17 +530,15 @@ function Discount({ order, cur, onSave, onClose }) {
   );
 }
 
-const METHODS = [['cash', '💵 Cash'], ['upi', '📱 UPI'], ['card', '💳 Card']];
+const METHODS = [['cash', 'Cash', 'cash'], ['upi', 'UPI', 'phone'], ['card', 'Card', 'payments']];
 
 /** Take payment for a table bill: one payment, or split into several (equal shares or any amounts, any methods). */
 function Settle({ order, biz, guests, received = 0, onDone, onQr, onClose }) {
-  const act = useAction();
   const cur = biz.currency;
   const total = order.totalCents - received; // UPI already received by QR is part of the bill's payments
   const [ownUpi, setOwnUpi] = useState(false); // the guests paid to the business's own UPI ID instead of the QR
   const [parts, setParts] = useState(total > 0 ? [{ method: 'cash', amount: fromCents(total), ref: '' }] : []);
   const [tendered, setTendered] = useState('');
-  const [busy, setBusy] = useState(false);
   const cents = parts.map(p => toCents(p.amount) || 0);
   const paid = cents.reduce((a, b) => a + b, 0);
   const left = total - paid;
@@ -552,22 +555,18 @@ function Settle({ order, biz, guests, received = 0, onDone, onQr, onClose }) {
     setParts(Array.from({ length: n }, (_, i) => ({ method: parts[i]?.method || 'cash', ref: '', amount: fromCents(i === 0 ? total - share * (n - 1) : share) })));
   };
   const set = (i, k, v) => setParts(ps => ps.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
-  const submit = act(async e => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const body = {
-        payments: parts.map((p, i) => ({ method: p.method, amountCents: cents[i], ref: p.ref })),
-        cashTenderedCents: cash > 0 && tenderedCents != null ? tenderedCents : undefined,
-      };
-      if (byQr) {
-        const r = await api(`/tables/seatings/${order.id}/upi-qr`, { method: 'POST', body: {
-          ...body, upiCents: cents[firstUpi], payments: body.payments.filter((_, i) => i !== firstUpi) } });
-        onQr(r.upiQr);
-        return;
-      }
-      onDone(await api(`/tables/seatings/${order.id}/settle`, { method: 'POST', body }));
-    } finally { setBusy(false); }
+  const [submit, refused, busy] = useSubmit(async () => {
+    const body = {
+      payments: parts.map((p, i) => ({ method: p.method, amountCents: cents[i], ref: p.ref })),
+      cashTenderedCents: cash > 0 && tenderedCents != null ? tenderedCents : undefined,
+    };
+    if (byQr) {
+      const r = await api(`/tables/seatings/${order.id}/upi-qr`, { method: 'POST', body: {
+        ...body, upiCents: cents[firstUpi], payments: body.payments.filter((_, i) => i !== firstUpi) } });
+      onQr(r.upiQr);
+      return;
+    }
+    onDone(await api(`/tables/seatings/${order.id}/settle`, { method: 'POST', body }));
   });
   const ok = (total === 0 && parts.length === 0) || (left === 0 && cents.every(c => c > 0) && (change == null || change >= 0));
 
@@ -575,7 +574,7 @@ function Settle({ order, biz, guests, received = 0, onDone, onQr, onClose }) {
     <div className="modal" onClick={e => e.target === e.currentTarget && onClose()}>
       <form className="card pay-sheet settle" onSubmit={submit}>
         <div className="row between"><h3>Settle bill #{order.number}</h3><b className="settle-total">{money(total, cur)}</b></div>
-        {received > 0 && <p className="small ok-text">✓ {money(received, cur)} already received by UPI QR, from a bill of {money(order.totalCents, cur)}.</p>}
+        {received > 0 && <p className="small ok-text">{money(received, cur)} already received by UPI QR, from a bill of {money(order.totalCents, cur)}.</p>}
         <div className="row small" style={{ gap: 6 }}>
           <span className="muted">Split equally:</span>
           {[2, 3, 4, ...(guests > 4 ? [guests] : [])].map(n => <button type="button" key={n} className="sm" onClick={() => split(n)}>{n} ways</button>)}
@@ -585,18 +584,18 @@ function Settle({ order, biz, guests, received = 0, onDone, onQr, onClose }) {
           <div key={i} className="part">
             {parts.length > 1 && <span className="small muted">Payment {i + 1}</span>}
             <div className="pay-methods">
-              {METHODS.map(([m, l]) => <button aria-pressed={p.method === m} type="button" key={m} className={p.method === m ? 'on' : ''} onClick={() => set(i, 'method', m)}>{l}</button>)}
+              {METHODS.map(([m, l, ic]) => <button aria-pressed={p.method === m} type="button" key={m} className={p.method === m ? 'on' : ''} onClick={() => set(i, 'method', m)}><Icon name={ic} />{l}</button>)}
             </div>
             <div className="row" style={{ gap: 8 }}>
               <label style={{ flex: 1 }}>Amount ({cur})<input type="number" min="0.01" step="0.01" value={p.amount} onChange={e => set(i, 'amount', e.target.value)} /></label>
               {p.method !== 'cash' && !(byQr && i === firstUpi) && <label style={{ flex: 1 }}>Reference (optional)<input maxLength={60} value={p.ref} onChange={e => set(i, 'ref', e.target.value)} /></label>}
-              {parts.length > 1 && <button type="button" className="ghost sm" onClick={() => setParts(ps => ps.filter((_, j) => j !== i))} aria-label={`Remove payment ${i + 1}`}>✕</button>}
+              {parts.length > 1 && <button type="button" className="ghost sm" onClick={() => setParts(ps => ps.filter((_, j) => j !== i))} aria-label={`Remove payment ${i + 1}`}><Icon name="close" /></button>}
             </div>
           </div>
         ))}
         <div className="row between">
           <button type="button" className="sm" onClick={() => setParts(ps => [...ps, { method: 'upi', amount: left > 0 ? fromCents(left) : '', ref: '' }])} disabled={parts.length >= 10}>+ Add a payment</button>
-          <span className={left === 0 ? 'ok-text' : 'bad-text'}>{left === 0 ? 'Adds up ✓' : left > 0 ? `${money(left, cur)} still to pay` : `${money(-left, cur)} too much`}</span>
+          <span className={left === 0 ? 'ok-text' : 'bad-text'}>{left === 0 ? 'Adds up' : left > 0 ? `${money(left, cur)} still to pay` : `${money(-left, cur)} too much`}</span>
         </div>
         {cash > 0 && (
           <label>Cash received (optional, for the change)
@@ -605,11 +604,12 @@ function Settle({ order, biz, guests, received = 0, onDone, onQr, onClose }) {
           </label>
         )}
         {byQr && cents[firstUpi] > 0 && (
-          <p className="upi-auto small">📱 The guests scan a one-time QR for {money(cents[firstUpi], cur)}. The bill settles by itself once it is paid.{' '}
+          <p className="upi-auto small">The guests scan a one-time QR for {money(cents[firstUpi], cur)}. The bill settles by itself once it is paid.{' '}
             <button type="button" className="link-btn small" onClick={() => setOwnUpi(true)}>Guests paid to our own UPI ID instead</button></p>
         )}
         {!byQr && firstUpi >= 0 && cents[firstUpi] > 0 && <UpiQr upiId={biz.upiId} name={biz.name} amountCents={cents[firstUpi]} currency={cur} />}
         {biz.upiQr && ownUpi && <button type="button" className="link-btn small" onClick={() => setOwnUpi(false)}>Show a QR that settles by itself instead</button>}
+        <FormError>{refused}</FormError>
         <div className="pay-actions">
           <button type="button" onClick={onClose}>Back</button>
           <button className="primary" disabled={!ok || busy}>{busy ? 'Saving…' : byQr && cents[firstUpi] > 0 ? `Show UPI QR · ${money(cents[firstUpi], cur)}` : `Paid ${money(total, cur)}`}</button>
@@ -637,7 +637,7 @@ export function TableBill({ order: o, payments = [], changeCents, biz }) {
     <div className="receipt">
       <BillHead biz={{ ...biz, ...(biz.tax || {}) }} taxes={o.taxes} />
       <div className="r-token">{paid ? 'RECEIPT' : 'BILL'} · TABLE {o.tableLabel}</div>
-      <div className="r-row"><span>Bill #{o.number}</span><span>{when.toLocaleDateString()} {when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
+      <div className="r-row"><span>Bill #{o.number}</span><span>{when.toLocaleDateString('en-IN')} {when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span></div>
       {(o.guests || o.waiterName) && <div className="r-row"><span>{o.guests ? `Guests: ${o.guests}` : ''}</span><span>{o.waiterName ? `Served by ${o.waiterName}` : ''}</span></div>}
       <div className="r-rule" />
       {[...lines.values()].map(l => (

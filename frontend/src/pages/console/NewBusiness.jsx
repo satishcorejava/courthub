@@ -1,35 +1,32 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useApp } from '../../app-context.jsx';
-import { useAction, useData } from '../../hooks.js';
+import { useData, useSubmit } from '../../hooks.js';
 import { api, money } from '../../lib.js';
 import { Title } from './Console.jsx';
+import { FormError, Wait } from '../../ui.jsx';
 
 const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+
+const plansFor = (d, f) => d.plans.filter(p => p.audience === 'all' || p.audience === f.businessType);
+const planOf = (d, f) => f.planId || plansFor(d, f)[0]?.id || d.plans[0].id;
 
 /** Onboard a business. The owner gets an email to choose their own password. */
 export default function NewBusiness() {
   const { toast } = useApp();
-  const act = useAction();
   const navigate = useNavigate();
-  const [d] = useData('/platform/plans');
+  const [d, reload, error] = useData('/platform/plans');
   const [f, setF] = useState({ businessType: 'restaurant', name: '', slug: '', location: '', planId: '', trialDays: '14', adminName: '', adminEmail: '' });
   const [slugTouched, setSlugTouched] = useState(false);
-  const [busy, setBusy] = useState(false);
-  if (!d) return <div className="empty">Loading…</div>;
-  const set = patch => setF({ ...f, ...patch });
-  const fits = d.plans.filter(p => p.audience === 'all' || p.audience === f.businessType);
-  const planId = f.planId || fits[0]?.id || d.plans[0].id;
-
-  const save = act(async e => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const r = await api('/platform/tenants', { method: 'POST', body: { ...f, planId, trialDays: Number(f.trialDays) } });
-      toast(`${f.name} is ready. ${f.adminEmail} has been emailed a link to choose a password.`);
-      navigate(`/console/businesses/${r.tenant.id}`);
-    } finally { setBusy(false); }
+  const [save, refused, busy] = useSubmit(async () => {
+    const r = await api('/platform/tenants', { method: 'POST', body: { ...f, planId: planOf(d, f), trialDays: Number(f.trialDays) } });
+    toast(`${f.name} is ready. ${f.adminEmail} has been emailed a link to choose a password.`);
+    navigate(`/console/businesses/${r.tenant.id}`);
   });
+  if (!d) return <Wait error={error} retry={reload} />;
+  const set = patch => setF({ ...f, ...patch });
+  const fits = plansFor(d, f);
+  const planId = planOf(d, f);
 
   return (
     <>
@@ -52,6 +49,7 @@ export default function NewBusiness() {
         <label>Name<input required maxLength={80} autoComplete="off" value={f.adminName} onChange={e => set({ adminName: e.target.value })} /></label>
         <label>Email<input type="email" required autoComplete="off" value={f.adminEmail} onChange={e => set({ adminEmail: e.target.value })} />
           <span className="small muted">They get a link to choose their own password. It works for 7 days.</span></label>
+        <FormError>{refused}</FormError>
         <div className="row"><button className="primary" disabled={busy}>{busy ? 'Adding…' : 'Add business and email the owner'}</button><Link className="btn" to="/console/businesses">Cancel</Link></div>
       </form>
     </>

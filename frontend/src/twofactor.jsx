@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { useApp } from './app-context.jsx';
 import { ago, api, createPasskey, passkeyError, passkeysSupported, setReauth, signWithPasskey } from './lib.js';
+import { ask, AuthCard, FormError, PasswordInput, Wait } from './ui.jsx';
+import Icon from './components/Icon.jsx';
 
 /** A device name for a new passkey, from the browser. */
 function deviceName() {
@@ -72,7 +74,7 @@ export function SecondStep({ methods, send, passkeyOptions, autoPasskey = false,
           <button className="primary" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
         </form>
       )}
-      {err && <p className="pf-err" role="alert">{err}</p>}
+      <FormError>{err}</FormError>
       <div className="tf-others">
         {others.map(([m, l]) => <button key={m} type="button" className="link-btn" onClick={() => { setMode(m); setCode(''); setErr(''); }}>{l}</button>)}
         {onCancel && <button type="button" className="link-btn" onClick={onCancel}>{cancelLabel}</button>}
@@ -84,16 +86,14 @@ export function SecondStep({ methods, send, passkeyOptions, autoPasskey = false,
 /** After a correct password (or reset link) when two-factor is on. */
 export function SignInSecondStep({ step, onDone, onCancel }) {
   return (
-    <div className="card form auth">
-      <h2>Confirm it's you</h2>
-      <p className="small muted">{step.name ? `${step.name}, your` : 'Your'} account has two-factor sign-in. This step expires in 5 minutes.</p>
+    <AuthCard title="Confirm it's you" sub={`${step.name ? `${step.name}, your` : 'Your'} account has two-factor sign-in. This step expires in 5 minutes.`}>
       <SecondStep methods={step.methods} autoPasskey onCancel={onCancel} cancelLabel="Start again"
         passkeyOptions={() => api('/auth/mfa/passkey-options', { method: 'POST', body: { mfaToken: step.mfaToken } })}
         send={async body => {
           const r = await api('/auth/mfa/verify', { method: 'POST', body: { ...body, mfaToken: step.mfaToken } });
           await onDone(r);
         }} />
-    </div>
+    </AuthCard>
   );
 }
 
@@ -160,7 +160,7 @@ function AddApp({ onAdded, onCancel }) {
         <li>Type the 6-digit code it shows.</li>
       </ol>
       <CodeInput value={code} onChange={setCode} />
-      {err && <p className="pf-err" role="alert">{err}</p>}
+      <FormError>{err}</FormError>
       <div className="row">
         <button className="primary" disabled={busy || !start}>{busy ? 'Checking…' : 'Add the app'}</button>
         {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
@@ -196,8 +196,8 @@ export function MfaSetup() {
   if (codes) {
     return (
       <section className="card tf-setup">
-        <span className="tf-badge ok" aria-hidden="true">✓</span>
-        <h2>Two-factor sign-in is on</h2>
+        <span className="tf-badge ok" aria-hidden="true"><Icon name="check" /></span>
+        <h1>Two-factor sign-in is on</h1>
         <p className="muted small">Other devices were signed out. Last step: save your recovery codes.</p>
         <RecoveryCodes codes={codes} onDone={refreshMe} doneLabel="Open the console" />
       </section>
@@ -205,8 +205,8 @@ export function MfaSetup() {
   }
   return (
     <section className="card tf-setup">
-      <span className="tf-badge" aria-hidden="true">🔐</span>
-      <h2>Protect your platform account</h2>
+      <span className="tf-badge" aria-hidden="true"><Icon name="shield" /></span>
+      <h1>Protect your platform account</h1>
       <p className="muted">You can see and change every business on CourtHub, so a password alone is not enough.
         Add a second step now; it takes about a minute.</p>
       {mode === 'app' ? (
@@ -224,9 +224,32 @@ export function MfaSetup() {
           </button>
         </div>
       )}
-      {err && <p className="pf-err" role="alert">{err}</p>}
+      <FormError>{err}</FormError>
       <p className="small muted">Signed in as {me.user.email}. <button type="button" className="link-btn" onClick={signOut}>Sign out</button></p>
     </section>
+  );
+}
+
+/** For someone without two-factor: their password again. */
+function PasswordStep({ send, onCancel }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const submit = async e => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    try { await send({ method: 'password', password }); } catch (x) { setErr(x.message); setPassword(''); } finally { setBusy(false); }
+  };
+  return (
+    <form className="form" onSubmit={submit}>
+      <label>Your password<PasswordInput autoFocus required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label>
+      <FormError>{err}</FormError>
+      <div className="ask-btns">
+        <button type="button" onClick={onCancel}>Cancel</button>
+        <button className="primary" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
+      </div>
+    </form>
   );
 }
 
@@ -242,37 +265,43 @@ export function ReauthHost() {
     setReauth(() => {
       if (open) return open;
       open = api('/auth/me').then(me => new Promise((resolve, reject) => {
-        const m = me?.mfa || {};
-        setPending({ resolve, reject, methods: m });
+        setPending({ resolve, reject, methods: me?.mfa || {}, password: !me?.user?.mfaEnabled });
       })).finally(() => { open = null; setPending(null); });
       return open;
     });
     return () => setReauth(null);
   }, []);
   if (!pending) return null;
+  const cancel = () => pending.reject(new Error('cancelled'));
+  const send = async body => { await api('/auth/mfa/confirm', { method: 'POST', body, retried: true }); pending.resolve(); };
   return (
-    <div className="modal" onClick={e => e.target === e.currentTarget && pending.reject(new Error('cancelled'))}>
+    <div className="modal" onClick={e => e.target === e.currentTarget && cancel()}>
       <div className="card tf-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-h`}>
         <h2 id={`${id}-h`}>Confirm it's you</h2>
-        <p className="small muted">Platform changes need your second step every 15 minutes.</p>
-        <SecondStep methods={pending.methods} onCancel={() => pending.reject(new Error('cancelled'))}
+        <p className="small muted">This is a sensitive change, so we check first. We won't ask again for 15 minutes.</p>
+        {pending.password ? <PasswordStep send={send} onCancel={cancel} /> : <SecondStep methods={pending.methods} onCancel={cancel}
           passkeyOptions={() => api('/auth/mfa/confirm/options', { method: 'POST', retried: true })}
-          send={async body => { await api('/auth/mfa/confirm', { method: 'POST', body, retried: true }); pending.resolve(); }} />
+          send={send} />}
       </div>
     </div>
   );
 }
 
-/** Managing your own two-factor methods (platform owners). */
+/** Your own two-factor methods: platform owners must have it, business owners and managers may (and can turn it off). */
 export function TwoFactorSettings() {
-  const { toast } = useApp();
+  const { me, refreshMe, toast } = useApp();
+  const must = me.user.role === 'platform_admin';
   const [s, setS] = useState(null);
+  const [error, setError] = useState(null);
   const [adding, setAdding] = useState(null); // 'app'
   const [codes, setCodes] = useState(null);
   const [busy, setBusy] = useState(false);
-  const load = () => api('/auth/mfa').then(setS, e => toast(e.message, true));
+  const load = () => api('/auth/mfa').then(d => { setS(d); setError(null); }, setError);
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!s) return <section className="card"><h3>Two-factor sign-in</h3><p className="muted small">Loading…</p></section>;
+  if (!s) return <section className="card"><h3>Two-factor sign-in</h3><Wait error={error} retry={load} /></section>;
+  const on = !!s.enabledAt;
+  const ways = s.passkeys.length + (s.totp ? 1 : 0);
+  const last = !must && ways === 1 ? ' It is your only method, so two-factor sign-in turns off and a password alone will be enough.' : '';
 
   const act = async (fn, msg) => {
     setBusy(true);
@@ -280,31 +309,32 @@ export function TwoFactorSettings() {
       const r = await fn();
       if (r?.recoveryCodes) setCodes(r.recoveryCodes);
       if (msg) toast(msg);
-      await load();
+      await Promise.all([load(), refreshMe()]);
     } catch (e) {
       if (e.message !== 'cancelled') toast(e.code ? e.message : passkeyError(e), true);
     } finally { setBusy(false); }
   };
   // Changes here need two-factor confirmed in the last 15 minutes: the request asks for it if needed.
-  const newPasskey = () => {
-    const name = window.prompt('Name this passkey so you can recognise it later', deviceName());
+  const newPasskey = async () => {
+    const name = await ask('Name this passkey so you can recognise it later', 'Continue', { title: 'Name this passkey', input: deviceName() });
     if (name !== null) act(() => addPasskey(name || deviceName()), 'Passkey added');
   };
-  const removePasskey = p => window.confirm(`Remove the passkey "${p.name}"? It will no longer sign you in.`)
+  const removePasskey = async p => await ask(`Remove the passkey "${p.name}"? It will no longer sign you in.${last}`, 'Remove')
     && act(() => api(`/auth/mfa/passkeys/${p.id}`, { method: 'DELETE' }), 'Passkey removed');
-  const removeApp = () => window.confirm('Remove your authenticator app? Its codes will no longer sign you in.')
+  const removeApp = async () => await ask(`Remove your authenticator app? Its codes will no longer sign you in.${last}`, 'Remove')
     && act(() => api('/auth/mfa/totp', { method: 'DELETE' }), 'Authenticator app removed');
-  const newCodes = () => window.confirm('Make 10 new recovery codes? The old ones stop working.')
+  const newCodes = async () => await ask('Make 10 new recovery codes? The old ones stop working.', 'Make new codes', { danger: false })
     && act(() => api('/auth/mfa/recovery-codes', { method: 'POST' }));
 
   return (
     <section className="card tf-settings">
-      <h3>Two-factor sign-in</h3>
-      <p className="small muted">On since {new Date(s.enabledAt).toLocaleDateString()}. Keep at least two ways in, such as a passkey and an app.</p>
+      <h3>Two-factor sign-in <span className={`pill ${on ? 'ok' : ''}`}>{on ? 'On' : 'Off'}</span></h3>
+      {!on ? <p className="small muted">Ask for a second step after your password, so a stolen password is not enough to reach your sales and payment details. Takes about a minute.</p>
+        : <p className="small muted">On since {new Date(s.enabledAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. Keep at least two ways in, such as a passkey and an app.</p>}
       {codes ? (
         <RecoveryCodes codes={codes} onDone={() => setCodes(null)} doneLabel="Done" />
       ) : adding === 'app' ? (
-        <AddApp onAdded={() => { setAdding(null); toast(s.totp ? 'Authenticator app replaced' : 'Authenticator app added'); load(); }} onCancel={() => setAdding(null)} />
+        <AddApp onAdded={r => { setAdding(null); if (r.recoveryCodes) setCodes(r.recoveryCodes); refreshMe(); toast(s.totp ? 'Authenticator app replaced' : 'Authenticator app added'); load(); }} onCancel={() => setAdding(null)} />
       ) : (
         <ul className="tf-methods">
           {s.passkeys.map(p => (
@@ -320,10 +350,10 @@ export function TwoFactorSettings() {
               {s.totp && <button className="ghost sm danger" disabled={busy} onClick={removeApp}>Remove</button>}
             </span>
           </li>
-          <li>
+          {on && <li>
             <span><b>Recovery codes</b><span className={`small ${s.recoveryLeft <= 3 ? 'warn-text' : 'muted'}`}>{s.recoveryLeft} of 10 left</span></span>
             <button className="ghost sm" disabled={busy} onClick={newCodes}>Make new codes</button>
-          </li>
+          </li>}
         </ul>
       )}
       {!codes && !adding && passkeysSupported() && <button disabled={busy} onClick={newPasskey}>Add a passkey on this device</button>}

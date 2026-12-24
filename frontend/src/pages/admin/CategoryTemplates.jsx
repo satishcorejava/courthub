@@ -28,7 +28,7 @@ export default function CategoryTemplates({ stalls, perStall, currency, T, send,
   };
 
   return (
-    <div className="modal" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="modal" data-unsaved={!!tpl} onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="card tpl-box">
         {!tpl ? (
           <>

@@ -3,9 +3,11 @@ import { Link } from 'react-router';
 import { useData } from '../../hooks.js';
 import BusinessFeatures from '../PlatformFeatures.jsx';
 import { Title } from './Console.jsx';
+import Icon from '../../components/Icon.jsx';
+import { Wait } from '../../ui.jsx';
 
-const FROM = { plan: ['✓', 'In plan'], paid: ['₹', 'Paid add-on'], free: ['F', 'Free'], legacy: ['K', 'Kept free'], trial: ['T', 'Trial'], none: ['–', 'Off'] };
-const day = iso => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const FROM = { plan: [<Icon key="i" name="check" />, 'In plan'], paid: ['₹', 'Paid add-on'], free: ['F', 'Free'], legacy: ['K', 'Kept free'], trial: ['T', 'Trial'], none: ['–', 'Off'] };
+const day = iso => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Who can use what: every business against every feature. A cell opens that business's entitlements. */
 export default function Entitlements() {
@@ -13,8 +15,7 @@ export default function Entitlements() {
   const [q, setQ] = useState('');
   const [only, setOnly] = useState('');
   const [open, setOpen] = useState(null);
-  if (error) return <div className="card empty">{error.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   const needle = q.trim().toLowerCase();
   const rows = d.tenants.filter(t => (!needle || t.name.toLowerCase().includes(needle)) && (!only || t.on[only]));
   const asked = (t, k) => d.requests.some(r => r.tenantId === t.id && r.feature === k);

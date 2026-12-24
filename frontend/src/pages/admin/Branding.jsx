@@ -1,21 +1,29 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app-context.jsx';
-import { useAction, useData } from '../../hooks.js';
+import { useAction, useData, useSubmit } from '../../hooks.js';
 import { accentShades, api, resizePhoto } from '../../lib.js';
 import { StoreHero } from '../../components/StoreParts.jsx';
 import { Upsell } from '../../features.jsx';
+import { FormError, Wait } from '../../ui.jsx';
 
 const TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 
 export default function Branding() {
   const { me, refreshMe, toast } = useApp();
-  const [d] = useData('/admin/settings');
+  const [d, reload, error] = useData('/admin/settings');
   const act = useAction();
   const [st, setSt] = useState(null);
   useEffect(() => {
-    if (d) setSt({ color: d.tenant.brandColor || '#ea580c', logo: d.tenant.logo, tagline: d.tenant.tagline, domain: d.tenant.customDomain, cover: d.tenant.coverUrl || '' });
+    if (d) setSt(s => s || { color: d.tenant.brandColor || '#ea580c', logo: d.tenant.logo, tagline: d.tenant.tagline, domain: d.tenant.customDomain, cover: d.tenant.coverUrl || '' });
   }, [d]);
-  if (!d || !st) return <div className="empty">Loading…</div>;
+  const [save, saveError, saving] = useSubmit(async () => {
+    const body = { brandColor: st.color, logo: st.logo, tagline: st.tagline };
+    if (d.plan.whiteLabel) body.customDomain = st.domain;
+    await api('/admin/branding', { method: 'PATCH', body });
+    await refreshMe();
+    toast('Branding saved');
+  });
+  if (!d || !st) return <Wait error={error} retry={reload} />;
   const whiteLabel = d.plan.whiteLabel;
   const shades = accentShades(st.color); // the readable version of the colour customers will see
 
@@ -44,14 +52,6 @@ export default function Branding() {
     setSt(s => ({ ...s, cover: '' }));
     toast('Cover photo removed');
   });
-  const save = act(async e => {
-    e.preventDefault();
-    const body = { brandColor: st.color, logo: st.logo, tagline: st.tagline };
-    if (whiteLabel) body.customDomain = st.domain;
-    await api('/admin/branding', { method: 'PATCH', body });
-    await refreshMe();
-    toast('Branding saved');
-  });
 
   return (
     <div className="two">
@@ -61,7 +61,7 @@ export default function Branding() {
         <div className="row">
           {st.logo ? <img className="logo-preview" src={st.logo} alt="Logo preview" /> : null}
           <div className="grid" style={{ gap: 6 }}>
-            <label className="btn sm">Upload logo<input type="file" accept={TYPES.join(',')} hidden onChange={e => pickLogo(e.target.files[0])} /></label>
+            <label className="btn sm">Upload logo<input type="file" accept={TYPES.join(',')} className="sr-only" onChange={e => pickLogo(e.target.files[0])} /></label>
             <button type="button" className="sm" onClick={() => setSt({ ...st, logo: '' })}>Remove logo</button>
             <span className="small muted">PNG, JPG, WebP or SVG, up to 150 KB. Square works best.</span>
           </div>
@@ -71,7 +71,7 @@ export default function Branding() {
           {st.cover ? <img className="cover-preview" src={st.cover} alt="Cover photo preview" /> : null}
           <div className="row">
             <label className="btn sm">{st.cover ? 'Change cover photo' : 'Upload cover photo'}
-              <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { pickCover(e.target.files[0]); e.target.value = ''; }} /></label>
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e => { pickCover(e.target.files[0]); e.target.value = ''; }} /></label>
             {st.cover && <button type="button" className="sm" onClick={removeCover}>Remove cover photo</button>}
           </div>
           <span className="small muted">Shown across the top of your ordering page. Use a wide photo and keep the main subject in the middle: phones trim the sides.</span>
@@ -86,7 +86,8 @@ export default function Branding() {
           </label>
         ) : <div><span className="label-text">Your own web address</span><Upsell feature="white_label" compact /></div>}
         {whiteLabel && <div className="small muted">At your domain provider, add a <b>CNAME</b> record for this address pointing to <code className="link">{location.host}</code>.</div>}
-        <button className="primary">Save branding</button>
+        <FormError>{saveError}</FormError>
+        <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save branding'}</button>
       </form>
       <div><h3>Preview</h3>
         <div className="card" style={{ '--accent': shades.fill, '--accent-ink': shades.ink }}>

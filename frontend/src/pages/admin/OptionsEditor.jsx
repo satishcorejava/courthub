@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { money } from '../../lib.js';
+import Icon from '../../components/Icon.jsx';
 
 const blankGroup = kind => (kind === 'size'
   ? { name: 'Size', min: 1, max: 1, choices: [{ name: 'Regular', price: '0' }, { name: 'Large', price: '' }] }
@@ -31,6 +32,7 @@ export default function OptionsEditor({ item, currency, onClose, onSave }) {
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
 
+  const [first] = useState(() => JSON.stringify(groups));
   const setG = (gi, patch) => setGroups(gs => gs.map((g, i) => (i === gi ? { ...g, ...patch } : g)));
   const setC = (gi, ci, patch) => setGroups(gs => gs.map((g, i) => (i !== gi ? g : { ...g, choices: g.choices.map((c, j) => (j === ci ? { ...c, ...patch } : c)) })));
   const move = (gi, d) => setGroups(gs => { const n = [...gs]; const j = gi + d; if (j < 0 || j >= n.length) return gs; [n[gi], n[j]] = [n[j], n[gi]]; return n; });
@@ -44,7 +46,7 @@ export default function OptionsEditor({ item, currency, onClose, onSave }) {
   };
 
   return (
-    <div className="modal" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="modal" data-unsaved={JSON.stringify(groups) !== first} onClick={e => e.target === e.currentTarget && onClose()}>
       <form className="card opt-edit" onSubmit={save}>
         <h3>Sizes and add-ons · {item.name}</h3>
         <p className="small muted">The price of each choice is added to {money(item.priceCents, currency)}. Customers pick them on every ordering screen,
@@ -76,7 +78,7 @@ export default function OptionsEditor({ item, currency, onClose, onSave }) {
                   onChange={e => setC(gi, ci, { price: e.target.value })} /></label>
                 <label className="small row"><input type="checkbox" checked={c.isAvailable !== false} onChange={e => setC(gi, ci, { isAvailable: e.target.checked })} /> Available</label>
                 <button type="button" className="ghost sm" disabled={g.choices.length === 1} aria-label={`Remove ${c.name || 'choice'}`}
-                  onClick={() => setG(gi, { choices: g.choices.filter((_, j) => j !== ci) })}>✕</button>
+                  onClick={() => setG(gi, { choices: g.choices.filter((_, j) => j !== ci) })}><Icon name="close" /></button>
               </div>
             ))}
             <button type="button" className="ghost sm" onClick={() => setG(gi, { choices: [...g.choices, { name: '', price: '' }] })}>+ Add a choice</button>

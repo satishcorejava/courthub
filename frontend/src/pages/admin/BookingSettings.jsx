@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { useApp } from '../../app-context.jsx';
 import { useData } from '../../hooks.js';
 import { api } from '../../lib.js';
+import { FormError, Wait } from '../../ui.jsx';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Kathmandu', 'Asia/Dhaka', 'Asia/Colombo', 'Europe/London', 'America/New_York'];
@@ -10,7 +11,7 @@ const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Kathmandu',
 /** Owner: online booking page, opening hours for bookings, table time, and messages to guests. */
 export default function BookingSettings() {
   const { toast } = useApp();
-  const [d, reload] = useData('/reservations/settings');
+  const [d, reload, loadError] = useData('/reservations/settings');
   const [f, setF] = useState(null);
   const [hours, setHours] = useState(null); // weekday → "12:00-15:00, 19:00-23:00"
   const [qr, setQr] = useState('');
@@ -20,17 +21,18 @@ export default function BookingSettings() {
 
   useEffect(() => {
     if (!d) return;
-    setF(d.settings);
-    setHours(Object.fromEntries(DAYS.map((_, i) => [String(i + 1), (d.settings.bookingHours[String(i + 1)] || []).join(', ')])));
+    setF(x => x || d.settings); // later refreshes must not undo what is being typed
+    setHours(h => h || Object.fromEntries(DAYS.map((_, i) => [String(i + 1), (d.settings.bookingHours[String(i + 1)] || []).join(', ')])));
   }, [d]);
   useEffect(() => { if (link) QRCode.toDataURL(link, { margin: 1, width: 240 }).then(setQr).catch(() => {}); }, [link]);
 
-  if (!f || !hours) return <div className="card mt"><p className="muted">Loading booking settings…</p></div>;
+  if (!f || !hours) return <div className="card mt"><Wait error={loadError} retry={reload} label="Loading booking settings…" /></div>;
   const save = async body => {
     setBusy(true);
     setError('');
     try {
       await api('/reservations/settings', { method: 'PATCH', body });
+      setF(x => ({ ...x, ...('bookingOnline' in body ? { bookingOnline: body.bookingOnline } : {}) }));
       toast('Booking settings saved');
       reload();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
@@ -98,7 +100,7 @@ export default function BookingSettings() {
           ? `Guests who give a mobile number can get ${d.notifyChannels.map(c => (c === 'whatsapp' ? 'WhatsApp' : 'SMS')).join(' or ')} messages when they book, when you confirm or cancel, and a reminder before their time. Sent messages are listed under SMS & WhatsApp.`
           : 'Booking messages by SMS or WhatsApp need a plan with alerts, switched on under SMS & WhatsApp.'}
       </p>
-      {error && <div className="banner warn" role="alert"><span>{error}</span></div>}
+      <FormError>{error}</FormError>
       <div className="row"><button className="primary" disabled={busy}>Save booking settings</button></div>
     </form>
   );

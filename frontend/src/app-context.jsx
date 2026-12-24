@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, applyBrand } from './lib.js';
+import { setStreamDown } from './ui.jsx';
 
 const AppContext = createContext(null);
 
@@ -9,21 +10,31 @@ const AppContext = createContext(null);
  */
 export function AppProvider({ children }) {
   const [site, setSite] = useState(null);
-  const [me, setMe] = useState(undefined); // undefined = still loading, null = signed out
+  const [me, setMe] = useState(undefined); // undefined = still loading, null = signed out, false = could not find out
+  const [startError, setStartError] = useState(null);
   const [pageBrand, setPageBrand] = useState(null);
   const [toasts, setToasts] = useState([]);
 
   const refreshMe = useCallback(async () => {
-    // Signed out comes back as { user: null }; treat it (and any failure) as no session.
-    const m = await api('/auth/me').then(r => (r?.user ? r : null)).catch(() => null);
-    setMe(m);
-    return m;
+    // Signed out comes back as { user: null }. A failed request (no connection, server restarting) proves nothing, so
+    // someone who is signed in stays signed in.
+    try {
+      const r = await api('/auth/me');
+      const m = r?.user ? r : null;
+      setMe(m);
+      return m;
+    } catch (e) {
+      if (e.status && e.status < 500) { setMe(m => m ?? null); return null; } // e.g. the business is suspended
+      setMe(m => (m === undefined ? false : m)); // could not ask: nobody is signed out, the app offers to try again
+      return null;
+    }
   }, []);
 
-  useEffect(() => {
-    api('/site').catch(() => ({ mode: 'platform' })).then(setSite);
-    refreshMe();
+  // Which site this is decides everything else, so a failure is shown (with a retry), never guessed at.
+  const start = useCallback(async () => {
+    await Promise.all([api('/site').then(s => { setSite(s); setStartError(null); }, setStartError), refreshMe()]);
   }, [refreshMe]);
+  useEffect(() => { start(); }, [start]);
 
   const brand = pageBrand || (site?.mode === 'tenant' ? site.brand : null);
   useEffect(() => applyBrand(brand), [brand]);
@@ -31,16 +42,30 @@ export function AppProvider({ children }) {
   const toast = useCallback((message, bad = false) => {
     const id = Math.random();
     setToasts(t => [...t, { id, message, bad }]);
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3200);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), bad ? 7000 : 3500);
+  }, []);
+
+  // The session ended (timed out, or signed out elsewhere): every page that needs one goes back to its sign-in.
+  useEffect(() => {
+    const onOut = () => setMe(m => (m ? null : m));
+    window.addEventListener('courthub:signed-out', onOut);
+    return () => window.removeEventListener('courthub:signed-out', onOut);
   }, []);
 
   const signOut = useCallback(async () => {
-    await api('/auth/logout', { method: 'POST' });
-    setMe(null);
-  }, []);
+    try {
+      await api('/auth/logout', { method: 'POST' });
+      try { sessionStorage.clear(); } catch { /* storage unavailable */ }
+      setMe(null);
+      return true;
+    } catch (e) {
+      toast(`You are still signed in. ${e.message}`, true);
+      return false;
+    }
+  }, [toast]);
 
   return (
-    <AppContext.Provider value={{ site, me, refreshMe, signOut, brand, setPageBrand, toast }}>
+    <AppContext.Provider value={{ site, start, startError, me: me || (me === false ? undefined : me), meFailed: me === false, refreshMe, signOut, brand, setPageBrand, toast }}>
       {children}
       {/* Always on the page, so screen readers announce each new message (errors at once). */}
       <div className="toast-stack">
@@ -68,22 +93,38 @@ export function usePageBrand(brand) {
   }, [key, setPageBrand]);
 }
 
-/** Subscribes to a live-update stream while the component is mounted. */
+let streams = 0;
+/**
+ * Subscribes to a live-update stream while the component is mounted. If the stream drops it keeps trying (the browser
+ * itself gives up when the server answers with an error, e.g. during a restart), and once it is back it calls
+ * `resync` to catch up on what was missed.
+ */
 export function useLive(url, handlers) {
   const ref = useRef(handlers);
   ref.current = handlers;
   useEffect(() => {
     if (!url) return undefined;
-    const es = new EventSource(url);
-    const names = Object.keys(ref.current);
-    const listeners = names.map(name => {
-      const fn = e => ref.current[name]?.(JSON.parse(e.data));
-      es.addEventListener(name, fn);
-      return [name, fn];
-    });
-    return () => {
-      listeners.forEach(([n, fn]) => es.removeEventListener(n, fn));
-      es.close();
+    const id = ++streams;
+    let es, timer, tries = 0, dropped = false;
+    const open = () => {
+      es = new EventSource(url);
+      for (const name of Object.keys(ref.current)) {
+        if (name !== 'resync') es.addEventListener(name, e => ref.current[name]?.(JSON.parse(e.data)));
+      }
+      es.onopen = () => {
+        tries = 0;
+        setStreamDown(id, false);
+        if (dropped) { dropped = false; ref.current.resync?.(); }
+      };
+      es.onerror = () => {
+        dropped = true;
+        setStreamDown(id, true);
+        if (es.readyState !== EventSource.CLOSED) return; // the browser is already retrying
+        clearTimeout(timer);
+        timer = setTimeout(open, Math.min(15000, 1000 * 2 ** tries++));
+      };
     };
+    open();
+    return () => { clearTimeout(timer); es.close(); setStreamDown(id, false); };
   }, [url]);
 }

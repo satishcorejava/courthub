@@ -3,10 +3,12 @@ import { useApp } from '../app-context.jsx';
 import { useAction, useData } from '../hooks.js';
 import { api, money } from '../lib.js';
 import { PrintArea, ReportBody } from './Counter.jsx';
+import Icon from '../components/Icon.jsx';
+import { FormError, Wait } from '../ui.jsx';
 import TableWrap from '../components/TableWrap.jsx';
 
 const toCents = v => Math.round(parseFloat(String(v).replace(/,/g, '')) * 100);
-const when = iso => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = iso => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const signed = (c, cur) => (c > 0 ? `+${money(c, cur)}` : c < 0 ? `−${money(-c, cur)}` : money(0, cur));
 
 /** Over, short or exact, in words a cashier reads at a glance. */
@@ -23,7 +25,7 @@ export function DrawerButton({ state, onOpen }) {
   const s = state?.shift;
   return (
     <button className={`cbar-btn ${state && !s ? 'alert' : ''}`} onClick={onOpen} title="Open, count and close the cash drawer">
-      💰 {s ? <>Shift #{s.number}<span className="cbar-long"> open</span></> : <>Open<span className="cbar-long"> drawer</span></>}
+      <Icon name="cash" />{s ? <>Shift #{s.number}<span className="cbar-long"> open</span></> : <>Open<span className="cbar-long"> drawer</span></>}
     </button>
   );
 }
@@ -31,7 +33,6 @@ export function DrawerButton({ state, onOpen }) {
 /** Opening, cash in/out and closing the drawer. state: GET /counter/shift; onChanged reloads it. */
 export function DrawerPanel({ state, cur, biz, onChanged, onClose }) {
   const { toast } = useApp();
-  const act = useAction();
   const s = state.shift;
   const [floatV, setFloatV] = useState(() => (state.lastFloat != null ? String(state.lastFloat / 100) : ''));
   const [move, setMove] = useState(null); // { kind, amount, reason }
@@ -50,11 +51,13 @@ export function DrawerPanel({ state, cur, biz, onChanged, onClose }) {
     return () => window.removeEventListener('keydown', k, true);
   }, [onClose]);
 
-  const run = fn => act(async e => {
-    e?.preventDefault?.();
+  const [refused, setRefused] = useState('');
+  const run = fn => async e => {
+    e.preventDefault();
     setBusy(true);
-    try { await fn(); } finally { setBusy(false); }
-  });
+    setRefused('');
+    try { await fn(); } catch (x) { setRefused(x.message); } finally { setBusy(false); }
+  };
   const open = run(async () => {
     await api('/counter/shift/open', { method: 'POST', body: { floatCents: floatV === '' ? 0 : toCents(floatV) } });
     toast('Shift opened');
@@ -105,6 +108,7 @@ export function DrawerPanel({ state, cur, biz, onChanged, onClose }) {
           <input type="number" min="0" step="0.01" inputMode="decimal" autoFocus value={floatV} onChange={e => setFloatV(e.target.value)} placeholder="0" />
         </label>
         {state.lastFloat != null && <p className="small muted">The last shift closed with {money(state.lastFloat, cur)}.</p>}
+        <FormError>{refused}</FormError>
         <div className="row between mt">
           <button type="button" className="ghost" onClick={onClose}>Not now</button>
           <button className="primary" disabled={busy}>Open shift</button>
@@ -141,8 +145,9 @@ export function DrawerPanel({ state, cur, biz, onChanged, onClose }) {
         <label>Note <span className="muted small">(optional, e.g. why it is short)</span>
           <input maxLength={300} value={note} onChange={e => setNote(e.target.value)} />
         </label>
+        <FormError>{refused}</FormError>
         <div className="row between mt">
-          <button type="button" className="ghost" onClick={() => setClosing(false)}>Back</button>
+          <button type="button" className="ghost" onClick={() => { setClosing(false); setRefused(''); }}>Back</button>
           <button className="primary" disabled={busy}>Close shift</button>
         </div>
       </form>
@@ -151,7 +156,7 @@ export function DrawerPanel({ state, cur, biz, onChanged, onClose }) {
     const c = s.cash;
     content = (
       <>
-        <div className="row between"><h3>Shift #{s.number}</h3><button className="ghost sm" onClick={onClose} aria-label="Close">✕</button></div>
+        <div className="row between"><h3>Shift #{s.number}</h3><button className="ghost sm" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
         <p className="small muted">Opened by {s.openedBy} · {when(s.openedAt)}</p>
         <table className="shift-cash"><tbody>
           <tr><td>Float at opening</td><td className="num">{money(s.openingFloatCents, cur)}</td></tr>
@@ -174,11 +179,12 @@ export function DrawerPanel({ state, cur, biz, onChanged, onClose }) {
         {move ? (
           <form className="move-form" onSubmit={saveMove}>
             <b>{move.kind === 'in' ? 'Cash put in' : 'Cash taken out'}</b>
-            <input type="number" min="0.01" step="0.01" inputMode="decimal" placeholder="Amount" autoFocus required value={move.amount}
-              onChange={e => setMove({ ...move, amount: e.target.value })} aria-label="Amount" />
-            <input placeholder={move.kind === 'in' ? 'Why, e.g. change from the bank' : 'Why, e.g. paid the milk supplier'} required maxLength={120}
-              value={move.reason} onChange={e => setMove({ ...move, reason: e.target.value })} aria-label="Reason" />
-            <div className="row"><button type="button" className="ghost sm" onClick={() => setMove(null)}>Cancel</button>
+            <label>Amount<input type="number" min="0.01" step="0.01" inputMode="decimal" autoFocus required value={move.amount}
+              onChange={e => setMove({ ...move, amount: e.target.value })} /></label>
+            <label>Reason<input placeholder={move.kind === 'in' ? 'e.g. change from the bank' : 'e.g. paid the milk supplier'} required maxLength={120}
+              value={move.reason} onChange={e => setMove({ ...move, reason: e.target.value })} /></label>
+            <FormError>{refused}</FormError>
+            <div className="row"><button type="button" className="ghost sm" onClick={() => { setMove(null); setRefused(''); }}>Cancel</button>
               <button className="primary sm" disabled={busy}>Save</button></div>
           </form>
         ) : (
@@ -235,15 +241,15 @@ export function ZReport({ shift: s, cur, biz, compact }) {
 
 /** Past shifts for the owner, with over/short, and each shift's Z-report. */
 export function ShiftHistory({ cur, biz }) {
-  const [d] = useData('/counter/shifts?limit=30');
+  const [d, reload, error] = useData('/counter/shifts?limit=30');
   const [open, setOpen] = useState(null);
   const act = useAction();
   const show = act(async id => setOpen((await api(`/counter/shifts/${id}`)).shift));
-  if (!d) return null;
+  if (!d) return <Wait error={error} retry={reload} />;
   return (
     <div className="card mt">
-      <h3 style={{ marginTop: 0 }}>Cash drawer shifts</h3>
-      {d.shifts.length === 0 ? <p className="muted small">No shifts yet. Open the drawer from the Billing screen (💰) to start one.</p> : (
+      <h3>Cash drawer shifts</h3>
+      {d.shifts.length === 0 ? <p className="muted small">No shifts yet. Open the drawer under Billing to start one.</p> : (
         <TableWrap><table>
           <thead><tr><th>Shift</th><th>Opened</th><th>Closed</th><th className="num">Taken</th><th className="num">Over / short</th><th><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{d.shifts.map(s => {
@@ -254,7 +260,7 @@ export function ShiftHistory({ cur, biz }) {
                 <td>{when(s.openedAt)}<div className="small muted">{s.openedBy}</div></td>
                 <td>{s.closedAt ? <>{when(s.closedAt)}<div className="small muted">{s.closedBy}</div></> : <span className="pill ok">Open</span>}</td>
                 <td className="num">{s.takenCents != null ? money(s.takenCents, cur) : '—'}</td>
-                <td className={`num ${os?.cls || ''}`}>{os ? signed(s.differenceCents, cur) : '—'}{s.note && <div className="small muted" title={s.note}>📝</div>}</td>
+                <td className={`num ${os?.cls || ''}`}>{os ? signed(s.differenceCents, cur) : '—'}{s.note && <div className="small muted">{s.note}</div>}</td>
                 <td>{s.closedAt && <button className="sm" onClick={() => show(s.id)}>Z-report</button>}</td>
               </tr>
             );
@@ -264,7 +270,7 @@ export function ShiftHistory({ cur, biz }) {
       {open && (
         <div className="modal" onClick={e => e.target === e.currentTarget && setOpen(null)}>
           <div className="card drawer-panel">
-            <div className="row between"><h3>Shift #{open.number}</h3><button className="ghost sm" onClick={() => setOpen(null)} aria-label="Close">✕</button></div>
+            <div className="row between"><h3>Shift #{open.number}</h3><button className="ghost sm" onClick={() => setOpen(null)} aria-label="Close"><Icon name="close" /></button></div>
             <ZReport shift={open} cur={cur} biz={biz} compact />
             <div className="row between mt"><span /><button className="primary" onClick={() => window.print()}>Print Z-report</button></div>
             <PrintArea top><div className="receipt"><ZReport shift={open} cur={cur} biz={biz} /></div></PrintArea>

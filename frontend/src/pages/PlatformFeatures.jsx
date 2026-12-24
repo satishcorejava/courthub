@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import Icon from '../components/Icon.jsx';
 import { useApp } from '../app-context.jsx';
 import { useAction, useData } from '../hooks.js';
 import { api, ago, money } from '../lib.js';
+import { ask, Wait } from '../ui.jsx';
 
-const day = iso => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const day = iso => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const isoDay = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const addMonths = (d, n) => { const x = new Date(d); x.setMonth(x.getMonth() + n); return x; };
 
@@ -35,7 +37,7 @@ export function RequestsCard({ requests, onOpen }) {
  * {focus} brings one feature into view; with {edit} its Enable form is open. {onLoad} hears the loaded data.
  */
 export function FeaturesPanel({ tenantId, focus, edit, onChanged, onLoad }) {
-  const [d, , error, setD] = useData(`/platform/tenants/${tenantId}/features`);
+  const [d, reload, error, setD] = useData(`/platform/tenants/${tenantId}/features`);
   const [editing, setEditing] = useState((edit && focus) || null); // feature key whose Enable form is open
   const [stopping, setStopping] = useState(null);
   const [history, setHistory] = useState(null);
@@ -44,8 +46,7 @@ export function FeaturesPanel({ tenantId, focus, edit, onChanged, onLoad }) {
   useEffect(() => { if (d) onLoad?.(d); }, [d, onLoad]);
   const done = next => { setD(next); setEditing(null); setStopping(null); onChanged(); };
   const cur = d?.tenant.currency || 'INR';
-  if (error) return <div className="banner bad">{error.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   return (
     <>
       <UsageLimits d={d} onChange={usage => { setD({ ...d, usage }); onChanged(); }} />
@@ -109,7 +110,7 @@ export default function BusinessFeatures({ tenantId, focus, edit, onClose, onCha
             <h2 id="pf-h">{d ? d.tenant.name : 'Entitlements'}</h2>
             {d && <p className="small muted">{d.tenant.plan.name} · {money(d.tenant.plan.priceCents, d.tenant.currency)}/mo{paid > 0 && ` · ${paid} paid add-on${paid > 1 ? 's' : ''}`}</p>}
           </div>
-          <button ref={closeRef} className="sm" onClick={onClose} aria-label="Close">✕</button>
+          <button ref={closeRef} className="sm" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </div>
         <FeaturesPanel tenantId={tenantId} focus={focus} edit={edit} onChanged={onChanged} onLoad={setD} />
       </div>
@@ -198,7 +199,7 @@ function WaitingLinks({ d, f, onDone }) {
     toast('Payment link copied');
   });
   const cancel = act(async p => {
-    if (!window.confirm(`Cancel the ${money(Number(p.amountCents), p.currency)} payment link for ${f.name}? The owner can no longer pay it.`)) return;
+    if (!await ask(`Cancel the ${money(Number(p.amountCents), p.currency)} payment link for ${f.name}? The owner can no longer pay it.`, 'Cancel link', { cancel: 'Keep it' })) return;
     onDone(await api(`/platform/tenants/${d.tenant.id}/addon-payments/${p.id}/cancel`, { method: 'POST' }));
     toast('Payment link cancelled');
   });
@@ -206,7 +207,7 @@ function WaitingLinks({ d, f, onDone }) {
     <div className="pf-links">
       {links.map(p => (
         <div key={p.id} className="pf-link">
-          <span className="grow">🔗 <b>Link sent</b> · {money(Number(p.amountCents), p.currency)} for {p.months} month{p.months > 1 ? 's' : ''}
+          <span className="grow"><b>Link sent</b> · {money(Number(p.amountCents), p.currency)} for {p.months} month{p.months > 1 ? 's' : ''}
             <span className="muted"> · {ago(p.createdAt)} · open until {day(p.expiresAt)}</span></span>
           <button className="sm ghost" aria-label={`Copy the payment link for ${f.name}`} onClick={() => copy(p.linkUrl)}>Copy link</button>
           <button className="sm" aria-label={`Cancel the payment link for ${f.name}`} onClick={() => cancel(p)}>Cancel link</button>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
+import { Link, Navigate, Route, Routes } from 'react-router';
 import { useApp } from '../../app-context.jsx';
 import StaffNav from '../../components/StaffNav.jsx';
 import { MfaSetup } from '../../twofactor.jsx';
@@ -13,6 +13,7 @@ import Business from './Business.jsx';
 import Entitlements from './Entitlements.jsx';
 import Activity from './Activity.jsx';
 import Emails from './Emails.jsx';
+import { Wait } from '../../ui.jsx';
 
 const GROUPS = [
   { title: 'Customers', items: [{ key: 'overview', label: 'Overview', icon: 'dash' }, { key: 'businesses', label: 'Businesses', icon: 'stalls' },
@@ -25,7 +26,6 @@ const GROUPS = [
 /** The SaaS owner's console at /console: its own sign-in, then businesses, entitlements, plans, add-ons and the team. */
 export default function Console() {
   const { me, site, refreshMe } = useApp();
-  const { pathname } = useLocation();
   const [ended, setEnded] = useState('');
   // Sessions end after 30 quiet minutes: go back to the sign-in, on the same page.
   useEffect(() => {
@@ -33,11 +33,9 @@ export default function Console() {
     window.addEventListener('courthub:signed-out', onOut);
     return () => window.removeEventListener('courthub:signed-out', onOut);
   }, [refreshMe]);
-  useEffect(() => { document.title = 'CourtHub Console'; return () => { document.title = 'CourtHub'; }; }, []);
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
 
   if (site.mode === 'tenant') return <div className="card empty">Page not found. <a href="/">Go home</a></div>;
-  if (me === undefined) return <div className="empty">Loading…</div>;
+  if (me === undefined) return <Wait />;
   if (me?.user.role !== 'platform_admin') return <ConsoleLogin notice={me ? '' : ended} onSignedIn={() => setEnded('')} />;
   if (!me.user.mfaEnabled) return <ConsoleGate wide><MfaSetup /></ConsoleGate>;
 
@@ -69,6 +67,6 @@ export default function Console() {
 /** A screen's heading, with an optional line under it and buttons on the right. */
 export function Title({ children, sub, actions }) {
   return (
-    <div className="page-head"><div><h2>{children}</h2>{sub && <p className="muted small">{sub}</p>}</div>{actions && <div className="row">{actions}</div>}</div>
+    <div className="page-head"><div><h1>{children}</h1>{sub && <p className="muted small">{sub}</p>}</div>{actions && <div className="row">{actions}</div>}</div>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
+import { unreachable, useStale } from '../hooks.js';
 import { api, money } from '../lib.js';
+import { FormError } from '../ui.jsx';
 
 /**
  * A table bill's UPI part waiting to be paid by a one-time QR. The screen checks every few seconds; once paid, the bill
@@ -12,6 +14,8 @@ export default function TableUpiQrWait({ qr, number, cur, onSettled, onReceived,
   const [left, setLeft] = useState(qr.secondsLeft);
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState(null); // UPI reference typed by staff when the payment did not confirm
+  const [refused, setRefused] = useState('');
+  const stale = useStale();
   const done = useRef(false);
 
   useEffect(() => {
@@ -30,7 +34,7 @@ export default function TableUpiQrWait({ qr, number, cur, onSettled, onReceived,
 
   useEffect(() => {
     const check = async () => {
-      try { handle((await api(`/tables/upi-qrs/${qr.id}`)).upiQr); } catch { /* try again */ }
+      try { const v = (await api(`/tables/upi-qrs/${qr.id}`)).upiQr; stale(false); handle(v); } catch (e) { stale(unreachable(e)); }
     };
     const t = setInterval(check, 3000);
     const c = setInterval(() => setLeft(s => Math.max(0, s - 1)), 1000);
@@ -64,7 +68,7 @@ export default function TableUpiQrWait({ qr, number, cur, onSettled, onReceived,
       done.current = true;
       onSettled(r);
     } catch (err) {
-      toast(err.message, true);
+      setRefused(err.message);
     } finally {
       setBusy(false);
     }
@@ -83,7 +87,7 @@ export default function TableUpiQrWait({ qr, number, cur, onSettled, onReceived,
   const others = qr.otherParts || [];
   const mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0');
   return (
-    <div className="modal">
+    <div className="modal kept">
       <div className="card upi-wait" role="dialog" aria-label="Waiting for UPI payment">
         <div className="pay-total"><span>Scan with any UPI app · bill #{number}</span><b>{money(qr.amountCents, cur)}</b></div>
         {others.length > 0 && (
@@ -99,11 +103,13 @@ export default function TableUpiQrWait({ qr, number, cur, onSettled, onReceived,
             : <b className="bad">The QR has expired. Cancel and take payment another way.</b>}
         </p>
         {manual != null ? (
-          <form className="row" onSubmit={markPaid}>
-            <input autoFocus required maxLength={60} placeholder="UPI reference (UTR) from the guest's app" value={manual}
-              onChange={e => setManual(e.target.value)} aria-label="UPI reference" style={{ flex: 1 }} />
+          <form className="form" onSubmit={markPaid}>
+            <label>UPI reference (UTR) from the guest's app<input autoFocus required maxLength={60} value={manual}
+              onChange={e => setManual(e.target.value)} /></label>
+            <FormError>{refused}</FormError>
+            <div className="row">
             <button type="button" className="ghost" onClick={() => setManual(null)}>Back</button>
-            <button className="primary" disabled={busy}>Settle as paid</button>
+            <button className="primary" disabled={busy}>Settle as paid</button></div>
           </form>
         ) : (
           <div className="row between">

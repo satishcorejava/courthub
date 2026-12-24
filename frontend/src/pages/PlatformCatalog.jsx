@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import Icon from '../components/Icon.jsx';
 import { useApp } from '../app-context.jsx';
 import { useAction, useData } from '../hooks.js';
 import { api, money } from '../lib.js';
+import { ask, Wait } from '../ui.jsx';
 
 const LIMITS = [['maxStalls', 'stalls', 'Stalls or stations'], ['maxStaff', 'staff', 'Staff accounts'], ['maxTables', 'tables', 'Tables'],
   ['maxItems', 'items', 'Menu items'], ['maxMessages', 'messages', 'SMS / WhatsApp a month']];
@@ -11,10 +13,9 @@ const FOR = { all: 'Everyone', restaurant: 'Restaurants', food_court: 'Food cour
 
 /** Every plan side by side: price, limits and add-ons included. Plans are added, edited, taken off sale or deleted here. */
 export function Plans() {
-  const [d, , error, setD] = useData('/platform/catalog');
+  const [d, reload, error, setD] = useData('/platform/catalog');
   const [plan, setPlan] = useState(null); // plan being edited, or { isNew }
-  if (error) return <div className="card empty">{error.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   const inr = c => money(Number(c), 'INR');
   return (
     <>
@@ -44,7 +45,7 @@ export function Plans() {
               <tr key={f.key}><th scope="row"><span aria-hidden="true">{f.icon}</span> {f.name}</th>
                 {d.plans.map(p => {
                   const yes = p.includes.includes(f.key);
-                  return <td key={p.id} className={`cat-cell${yes ? ' yes' : ''}`}>{yes ? <><span aria-hidden="true">✓</span><span className="sr-only">Included</span></> : <span className="sr-only">Not included</span>}</td>;
+                  return <td key={p.id} className={`cat-cell${yes ? ' yes' : ''}`}>{yes ? <><Icon name="check" /><span className="sr-only">Included</span></> : <span className="sr-only">Not included</span>}</td>;
                 })}</tr>
             ))}
           </tbody>
@@ -57,10 +58,9 @@ export function Plans() {
 
 /** Each add-on: name, description, price and whether it is on sale. */
 export function AddOns() {
-  const [d, , error, setD] = useData('/platform/catalog');
+  const [d, reload, error, setD] = useData('/platform/catalog');
   const [feature, setFeature] = useState(null); // add-on key being edited
-  if (error) return <div className="card empty">{error.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   const inr = c => money(Number(c), 'INR');
   return (
       <section className="card" aria-labelledby="cat-addons-h">
@@ -166,7 +166,7 @@ function PlanEditor({ plan: given, d, onClose, onSaved }) {
       ...Object.fromEntries(LIMITS.map(([field]) => [field, p[field] == null ? '' : String(p[field])])) });
   };
   const remove = async () => {
-    if (!window.confirm(`Delete the ${plan.name} plan? This cannot be undone.`)) return;
+    if (!await ask(`Delete the ${plan.name} plan? This cannot be undone.`, 'Delete plan')) return;
     setBusy(true);
     try {
       const next = await api(`/platform/plans/${plan.id}`, { method: 'DELETE' });
@@ -182,7 +182,7 @@ function PlanEditor({ plan: given, d, onClose, onSaved }) {
         <div className="row between nowrap">
           <div><h2 id={`${id}-h`}>{isNew ? 'New plan' : `Edit ${plan.name}`}</h2>
             <p className="small muted">{isNew ? 'It stays off sale until you switch it on.' : <>{plan.businesses} business{plan.businesses === 1 ? '' : 'es'} on this plan{plan.subscribed ? ` · ${plan.subscribed} paying by subscription` : ''}</>}</p></div>
-          <button ref={closeRef} className="sm" onClick={onClose} aria-label="Close">✕</button>
+          <button ref={closeRef} className="sm" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </div>
 
         {isNew && <label>Start from<select defaultValue="" onChange={e => startFrom(e.target.value)}><option value="">An empty plan</option>

@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import { useApp, useLive } from '../../app-context.jsx';
 import { useData } from '../../hooks.js';
 import { money, store, terms } from '../../lib.js';
+import Icon from '../../components/Icon.jsx';
+import { Wait } from '../../ui.jsx';
 
 function Checklist({ setup, T, slug, dismissKey, onDismiss }) {
   const LABELS = {
@@ -18,7 +20,7 @@ function Checklist({ setup, T, slug, dismissKey, onDismiss }) {
   return (
     <div className="card setup">
       <div className="row between">
-        <h3 style={{ margin: 0 }}>{setup.complete ? '🎉 You are ready to take orders' : 'Get your business ready'}</h3>
+        <h3>{setup.complete ? 'You are ready to take orders' : 'Get your business ready'}</h3>
         <button className="sm" onClick={onDismiss}>{setup.complete ? 'Close' : 'Hide'}</button>
       </div>
       <div className="small muted mt">{done} of {setup.steps.length} done</div>
@@ -26,7 +28,7 @@ function Checklist({ setup, T, slug, dismissKey, onDismiss }) {
       <ul className="checklist">
         {setup.steps.map(s => (
           <li key={s.key} className={s.done ? 'done' : ''}>
-            <span className="tick">{s.done ? '✓' : ''}</span><span className="label">{LABELS[s.key]}</span>
+            <span className="tick">{s.done && <Icon name="check" />}</span><span className="label">{LABELS[s.key]}</span>
             {!s.done && (s.tab ? <Link className="btn sm" to={`/staff/${s.tab}`}>Open</Link>
               : <a className="btn sm" href={`/c/${slug}`} target="_blank" rel="noopener">Open ordering page</a>)}
           </li>
@@ -52,21 +54,21 @@ export default function Dashboard() {
   const t = me.tenant;
   const T = terms(t.businessType);
   const [days, setDays] = useState(() => store.get('ch.days', 30));
-  const [d, reload] = useData(`/admin/dashboard?days=${days}`);
+  const [d, reload, error] = useData(`/admin/dashboard?days=${days}`);
   const [setup] = useData('/admin/setup');
   const [, rerender] = useState(0);
-  useLive('/api/kitchen/events', { order: reload });
+  useLive('/api/kitchen/events', { order: reload, resync: reload });
   const dismissKey = `ch.setup-dismissed.${t.id}`;
   const m = c => money(Number(c), t.currency);
 
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   // First thing on the page until the business is ready, last once it is.
   const checklist = setup && <Checklist setup={setup} T={T} slug={t.slug} dismissKey={dismissKey} onDismiss={() => { store.set(dismissKey, true); rerender(x => x + 1); }} />;
   return (
     <>
       {!setup?.complete && checklist}
       <div className="page-head">
-        <div><h2>Overview</h2><p className="muted small" style={{ margin: 0 }}>How {t.name} is doing</p></div>
+        <div><h1>Overview</h1><p className="muted small">How {t.name} is doing</p></div>
         <select aria-label="Period" value={days} onChange={e => { setDays(+e.target.value); store.set('ch.days', +e.target.value); }}>
           {[1, 7, 30, 90].map(n => <option key={n} value={n}>{n === 1 ? 'Last 24 hours' : `Last ${n} days`}</option>)}
         </select>
@@ -91,7 +93,7 @@ export default function Dashboard() {
       </div>
       <div className="card mt"><h3>Sales by day</h3>
         {d.byDay.length ? <Bars rows={d.byDay.slice(-14)} value={x => Number(x.sales)} fmt={m}
-          label={x => new Date(`${x.day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} />
+          label={x => new Date(`${x.day}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} />
           : <span className="muted">No sales in this period</span>}
       </div>
       {setup?.complete && checklist}

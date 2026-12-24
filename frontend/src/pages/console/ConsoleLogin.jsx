@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { useApp } from '../../app-context.jsx';
 import { api } from '../../lib.js';
 import { SignInSecondStep } from '../../twofactor.jsx';
+import { FormError, PasswordInput } from '../../ui.jsx';
 
 /** The console's sign-in page look: dark, so it is never mistaken for the staff sign-in. */
 export function ConsoleGate({ children, wide }) {
@@ -20,7 +21,6 @@ export function ConsoleGate({ children, wide }) {
 export default function ConsoleLogin({ notice, onSignedIn }) {
   const { me, refreshMe } = useApp();
   const [form, setForm] = useState({ email: '', password: '' });
-  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [step, setStep] = useState(null); // the password was right; two-factor is next
@@ -51,11 +51,9 @@ export default function ConsoleLogin({ notice, onSignedIn }) {
         {notice && <div className="banner info" role="status">{notice}</div>}
         {me && <div className="banner info" role="status">This browser is signed in as {me.user.email}. Signing in here replaces that.</div>}
         <label>Email<input type="email" autoComplete="username" autoFocus required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></label>
-        <label>Password
-          <span className="con-pw"><input type={show ? 'text' : 'password'} autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
-            <button type="button" className="link-btn" aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button></span></label>
-        {err && <p className="pf-err" role="alert">{err}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Continue'}</button>
+        <label>Password<PasswordInput autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /></label>
+        <FormError>{err}</FormError>
+        <button className="primary lg" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         <Link to="/forgot?from=console" className="small">Forgot your password?</Link>
       </form>
       <p className="con-gate-foot">Run a restaurant or food court? <Link to={me ? '/staff' : '/login'}>{me ? 'Back to your dashboard' : 'Staff sign in'}</Link></p>

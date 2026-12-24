@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useApp, usePageBrand } from '../app-context.jsx';
+import { unreachable, useCartCheck, useStale } from '../hooks.js';
+import { FormError } from '../ui.jsx';
 import { billLabels, errorText, optionLabels, translator } from '../i18n.js';
 import { cartKey, OptionPicker, orderLine, resolveLine } from '../options.jsx';
 import { BillRows, cartBill } from '../bill.jsx';
 import { api, itemText, MENU_LANGS, money, store } from '../lib.js';
 import Icon from '../components/Icon.jsx';
 import StoreMenu, { CartLines } from '../components/StoreMenu.jsx';
-import { LangSelect, OrderPanel, StoreHero, StoreSkeleton } from '../components/StoreParts.jsx';
+import { LangSelect, OrderPanel, StoreHero, StoreProblem, StoreSkeleton } from '../components/StoreParts.jsx';
 
 /**
  * A guest scanned the QR sticker on their table: menu in their language, order straight to this table, see the
@@ -27,6 +29,8 @@ export default function TableGuest() {
   const [view, setView] = useState('menu'); // menu | bill
   const [sheet, setSheet] = useState(false); // phones: the order sheet is open
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState('');
+  const stale = useStale();
   const at = `/public/tables/${encodeURIComponent(token)}`;
 
   const load = useCallback(async () => {
@@ -34,12 +38,14 @@ export default function TableGuest() {
       const d = await api(at);
       setInfo(d);
       setError(null);
+      stale(false);
       return d;
     } catch (e) {
       setError(e);
+      if (unreachable(e)) stale(true);
       return null;
     }
-  }, [at]);
+  }, [at, stale]);
   const slug = info?.slug;
   // The table's menu (channel "table").
   const loadMenu = useCallback(() => slug && api(`/public/courts/${encodeURIComponent(slug)}?channel=table`).then(setCourt).catch(setError), [slug]);
@@ -60,6 +66,7 @@ export default function TableGuest() {
   usePageBrand(biz && { slug: biz.slug, name: biz.name, logo: biz.logo, color: biz.color, whiteLabel: biz.whiteLabel });
 
   const byId = useMemo(() => Object.fromEntries((court?.items || []).map(i => [i.id, i])), [court]);
+  const [gone, seen] = useCartCheck(!!court, cart, byId, setCart, resolveLine);
   const lines = Object.entries(cart).map(([k, qty]) => resolveLine(k, qty, byId)).filter(l => l && l.ok && l.qty > 0);
   const count = lines.reduce((n, l) => n + l.qty, 0);
   useEffect(() => { if (!count) setSheet(false); }, [count]);
@@ -67,7 +74,7 @@ export default function TableGuest() {
   const offered = ['en', ...(biz?.menuLanguages || [])];
   const lang = offered.includes(langPick) ? langPick : 'en';
   const t = translator(lang);
-  if (error && (!info || !court)) return <div className="card empty">{errorText(translator(langPick), error)}</div>;
+  if (error && (!info || !court)) return <StoreProblem message={errorText(translator(langPick), error)} retry={() => { setError(null); load(); loadMenu(); }} t={translator(langPick)} />;
   if (!info || !court) return <StoreSkeleton />;
 
   const cur = biz.currency;
@@ -85,6 +92,8 @@ export default function TableGuest() {
 
   const send = async () => {
     setBusy(true);
+    setRefused('');
+    seen();
     try {
       const r = await api(`${at}/order`, { method: 'POST', body: { items: lines.map(orderLine) } });
       setCart({});
@@ -94,7 +103,7 @@ export default function TableGuest() {
       await load();
     } catch (e) {
       if (e.code === 'ITEM_UNAVAILABLE') loadMenu();
-      toast(errorText(t, e), true);
+      setRefused(errorText(t, e));
     } finally { setBusy(false); }
   };
   const call = async kind => {
@@ -167,6 +176,7 @@ export default function TableGuest() {
         </div>
 
         <OrderPanel open={sheet} onClose={() => setSheet(false)} label={t('yourOrder')} closeLabel={t('backToMenu')}>
+          {gone && <div className="banner warn" role="alert"><span>{t('cartGone')}</span></div>}
           {lines.length === 0 ? <p className="muted st-none">{t(biz.businessType === 'restaurant' ? 'emptyRestaurant' : 'emptyCourt')}</p> : (
             <>
               <CartLines lines={lines} data={court} lang={lang} t={t} onAdd={add} onDec={dec} />
@@ -175,8 +185,9 @@ export default function TableGuest() {
                   <div className={k === 'k-total' ? 'cart-total' : 'row between small muted'}><span>{l}</span><span>{money(v, cur)}</span></div>)} />
               </div>
               <p className="small muted">{t('tPayStaff')}</p>
+              <FormError>{refused}</FormError>
               <div className="st-go">
-                <button className="primary lg" disabled={busy || paused} onClick={send}>{t('tSend')} · {money(mine.totalCents, cur)}</button>
+                <button className="primary lg" disabled={busy || paused} onClick={send}>{busy ? t('placing') : <>{t('tSend')} · {money(mine.totalCents, cur)}</>}</button>
               </div>
             </>
           )}

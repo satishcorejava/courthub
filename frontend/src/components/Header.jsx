@@ -32,7 +32,7 @@ export default function Header() {
               <span className="who-text">{u.name} · {roleLabel(u.role, me.tenant?.businessType)}</span>
             </span>
             <Link className="btn sm ghost" to="/staff" title="Dashboard"><Icon name="dash" /><span className="hide-sm">Dashboard</span></Link>
-            <button className="sm ghost" title="Sign out" onClick={async () => { await signOut(); navigate('/login'); }}>
+            <button className="sm ghost" title="Sign out" onClick={async () => { if (await signOut()) navigate('/login'); }}>
               <Icon name="logout" /><span className="hide-sm">Sign out</span>
             </button>
           </>

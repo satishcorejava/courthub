@@ -5,16 +5,16 @@ import { money, terms } from '../../lib.js';
 import TableWrap from '../../components/TableWrap.jsx';
 import { Title } from './Console.jsx';
 import { STATES, stateOf } from './state.js';
+import { Wait } from '../../ui.jsx';
 
 /** Every business, with search and filters. A row opens the business. */
 export default function Businesses() {
-  const [d, , error] = useData('/platform/overview');
+  const [d, reload, error] = useData('/platform/overview');
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [state, setState] = useState('');
   const [plan, setPlan] = useState('');
-  if (error) return <div className="card empty">{error.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   const needle = q.trim().toLowerCase();
   const rows = d.tenants.filter(t => (!needle || [t.name, t.slug, t.location, t.adminEmail, t.customDomain].some(x => x?.toLowerCase().includes(needle)))
     && (!state || stateOf(t) === state) && (!plan || t.planId === plan));

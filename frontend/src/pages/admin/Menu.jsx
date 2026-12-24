@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { useApp } from '../../app-context.jsx';
-import { useAction, useData } from '../../hooks.js';
+import { useAction, useData, useSubmit } from '../../hooks.js';
 import { api, dishEmoji, hueOf, MENU_LANGS, resizePhoto, store, terms } from '../../lib.js';
 import PhoneticInput from '../../components/PhoneticInput.jsx';
 import { learnWords, transliterateText } from '../../translit.js';
@@ -8,6 +9,8 @@ import OptionsEditor, { optionsSummary } from './OptionsEditor.jsx';
 import MenuCategories from './MenuCategories.jsx';
 import { suggestCategory } from '../../menuKinds.js';
 import { has, Upsell } from '../../features.jsx';
+import Icon from '../../components/Icon.jsx';
+import { ask, FormError, Wait } from '../../ui.jsx';
 
 const toCents = v => Math.round(parseFloat(v) * 100);
 
@@ -17,9 +20,9 @@ export default function Menu() {
   const go = t => { setTab(t); store.set('ch.mtab', t); };
   return (
     <>
-      <div className="seg two-tabs mb" role="tablist" aria-label="Menu">
-        <button role="tab" aria-selected={tab === 'items'} className={tab === 'items' ? 'on' : ''} onClick={() => go('items')}>Items</button>
-        <button role="tab" aria-selected={tab === 'cats'} className={tab === 'cats' ? 'on' : ''} onClick={() => go('cats')}>Categories</button>
+      <div className="seg two-tabs mb" role="group" aria-label="Menu">
+        <button aria-pressed={tab === 'items'} className={tab === 'items' ? 'on' : ''} onClick={() => go('items')}>Items</button>
+        <button aria-pressed={tab === 'cats'} className={tab === 'cats' ? 'on' : ''} onClick={() => go('cats')}>Categories</button>
       </div>
       {tab === 'cats' ? <MenuCategories /> : <MenuItems />}
     </>
@@ -29,10 +32,10 @@ export default function Menu() {
 function MenuItems() {
   const { me, toast } = useApp();
   const T = terms(me.tenant.businessType);
-  const [stalls] = useData('/admin/stalls');
+  const [stalls, reloadStalls, stallsError] = useData('/admin/stalls');
   const [sid, setSid] = useState(() => store.get('ch.mstall', null));
   const current = stalls?.stalls.find(s => s.id === sid) || stalls?.stalls[0];
-  const [d, reload] = useData(current ? `/admin/items?stallId=${current.id}` : null);
+  const [d, reload, itemsError] = useData(current ? `/admin/items?stallId=${current.id}` : null);
   const [catD, reloadCats] = useData('/admin/categories');
   // The categories this station's items can go in (a food court's stalls each have their own).
   const cats = (catD?.categories || []).filter(c => !catD.perStall || c.stallId === current?.id);
@@ -51,23 +54,22 @@ function MenuItems() {
   const want = find.trim().toLowerCase();
   const found = (d?.items || []).filter(i => !want || i.name.toLowerCase().includes(want) || String(i.code ?? '').startsWith(want));
 
-  if (!stalls) return <div className="empty">Loading…</div>;
-  if (!stalls.stalls.length) return <div className="card empty">Add a {T.stall} first.</div>;
-
-  const patch = act(async (item, body, msg) => {
-    await api(`/admin/items/${item.id}`, { method: 'PATCH', body });
-    if (msg) toast(msg);
-    reload();
-    return true;
-  });
-  const add = act(async e => {
-    e.preventDefault();
+  const [add, refused, adding] = useSubmit(async () => {
     await api('/admin/items', { method: 'POST', body: { stallId: current.id, categoryId: form.categoryId || defCat?.id, name: form.name, description: form.description, priceCents: toCents(form.price), isVeg: form.isVeg,
       code: form.code ? Number(form.code) : undefined } });
     setForm({ name: '', description: '', price: '', isVeg: true, code: '', categoryId: form.categoryId });
     toast('Item added');
     reload();
     reloadCats();
+  });
+  if (!stalls) return <Wait error={stallsError} retry={reloadStalls} />;
+  if (!stalls.stalls.length) return <div className="card empty"><h2>Add a {T.stall} first</h2><p>Every item belongs to one.</p><Link className="btn primary" to="/staff/stalls">Add a {T.stall}</Link></div>;
+
+  const patch = act(async (item, body, msg) => {
+    await api(`/admin/items/${item.id}`, { method: 'PATCH', body });
+    if (msg) toast(msg);
+    reload();
+    return true;
   });
   const useHint = act(async () => {
     let id = hint.existing?.id;
@@ -87,13 +89,13 @@ function MenuItems() {
     reload();
   });
   const removePhoto = act(async item => {
-    if (!window.confirm(`Remove the photo of ${item.name}?`)) return;
+    if (!await ask(`Remove the photo of ${item.name}?`, 'Remove photo')) return;
     await api(`/admin/items/${item.id}/image`, { method: 'DELETE' });
     toast('Photo removed');
     reload();
   });
   const remove = act(async item => {
-    if (!window.confirm(`Delete ${item.name} from the menu?`)) return;
+    if (!await ask(`Delete ${item.name} from the menu?`, 'Delete')) return;
     await api(`/admin/items/${item.id}`, { method: 'DELETE' });
     reload();
   });
@@ -110,7 +112,7 @@ function MenuItems() {
         {d && <span className="small muted">{d.items.length} item{d.items.length === 1 ? '' : 's'}</span>}
       </div>
       <div className="mi-list">
-        {!d && <p className="muted">Loading…</p>}
+        {!d && <Wait error={itemsError} retry={reload} />}
         {d?.items.length === 0 && <p className="muted">No items yet. Add the first one below.</p>}
         {d?.items.length > 0 && found.length === 0 && <p className="muted">No item matches “{find}”.</p>}
         {found.map(i => (
@@ -156,7 +158,7 @@ function MenuItems() {
             </div>
             <div className="mi-acts">
               <button className="sm" onClick={() => setEditing(i)}>Edit</button>
-              <button className="sm" onClick={() => setOpting(i)} title="Sizes and add-ons">{!has(me, 'item_options') && !i.options?.length ? '🔒 ' : ''}{i.options?.length ? `Options ${i.options.length}` : 'Options'}</button>
+              <button className="sm" onClick={() => setOpting(i)} title="Sizes and add-ons">{!has(me, 'item_options') && !i.options?.length && <Icon name="lock" />}{i.options?.length ? `Options ${i.options.length}` : 'Options'}</button>
               {langs.length > 0 && (
                 <button className="sm" onClick={() => setTranslating(i)}>Translate {langs.filter(l => i.translations?.[l]?.name).length}/{langs.length}</button>
               )}
@@ -168,18 +170,19 @@ function MenuItems() {
       </div>
       <h3 className="mt">Add an item</h3>
       <form className="inline-form add-form" onSubmit={add}>
-        <input type="number" min="1" max="99999" aria-label="Item number (leave empty for the next free number)" placeholder="No. (auto)" title="Item number for the counter keypad; leave empty for the next free number in this stall's series (set on the Stalls tab)"
-          style={{ flex: '0 0 110px' }} value={form.code ?? ''} onChange={e => setForm({ ...form, code: e.target.value })} />
-        <input aria-label="Item name" placeholder="Item name" required maxLength={80} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-        <input aria-label="Description" placeholder="Description" maxLength={200} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-        <input type="number" min="0" step="0.01" aria-label="Price" placeholder="Price" required style={{ flex: '0 0 110px' }} value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} />
+        <label className="wide">Name<input required maxLength={80} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
+        <label className="wide">Description<input maxLength={200} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+        <label className="f-m">Price ({me.tenant.currency})<input type="number" inputMode="decimal" min="0" step="0.01" required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} /></label>
+        <label className="f-m" title={`Item number for the counter keypad. Leave empty for the next free number of this ${T.stall}.`}>Number<input type="number" inputMode="numeric" min="1" max="99999" placeholder="Automatic"
+          value={form.code ?? ''} onChange={e => setForm({ ...form, code: e.target.value })} /></label>
         {cats.length > 0 && (
-          <select aria-label="Category" value={form.categoryId || defCat?.id || ''} onChange={e => setForm({ ...form, categoryId: e.target.value })} style={{ flex: '0 0 170px' }}>
+          <label className="f-l">Category<select value={form.categoryId || defCat?.id || ''} onChange={e => setForm({ ...form, categoryId: e.target.value })}>
             {cats.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
-          </select>
+          </select></label>
         )}
-        <label className="row small nowrap"><input type="checkbox" checked={form.isVeg} onChange={e => setForm({ ...form, isVeg: e.target.checked })} /> Veg</label>
-        <button className="primary">Add item</button>
+        <label className="check"><input type="checkbox" checked={form.isVeg} onChange={e => setForm({ ...form, isVeg: e.target.checked })} /> Vegetarian</label>
+        <button className="primary" disabled={adding}>{adding ? 'Adding…' : 'Add item'}</button>
+        <FormError>{refused}</FormError>
       </form>
       {showHint && (
         <div className="cat-hint" role="status">
@@ -332,7 +335,7 @@ function Translations({ item, langs, items, onClose, onSave }) {
         <label className="check"><input type="checkbox" checked={phonetic} onChange={e => togglePhonetic(e.target.checked)} />
           Type in English letters: <span lang="te">idly → ఇడ్లీ</span>, then press space</label>
         {langs.map(l => (
-          <fieldset key={l} lang={l} style={{ border: '1px solid var(--line, #ddd)', borderRadius: 10, padding: '10px 12px', display: 'grid', gap: 8 }}>
+          <fieldset key={l} lang={l} className="lang-box">
             <legend className="small"><b>{MENU_LANGS[l].name}</b> · {MENU_LANGS[l].native}</legend>
             <label>
               <span className="row between">Name

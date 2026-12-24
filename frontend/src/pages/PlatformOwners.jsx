@@ -4,15 +4,16 @@ import { useAction, useData } from '../hooks.js';
 import { ago, api } from '../lib.js';
 import { ChangePassword } from './Account.jsx';
 import { TwoFactorSettings } from '../twofactor.jsx';
+import { ask, Wait } from '../ui.jsx';
 
 /** Who can run the platform: one account per person, invited by email, never fewer than one. */
 export default function PlatformOwners() {
   const { toast } = useApp();
-  const [d, , , setD] = useData('/platform/owners');
+  const [d, reload, error, setD] = useData('/platform/owners');
   const act = useAction();
   const [form, setForm] = useState({ name: '', email: '' });
   const [busy, setBusy] = useState(null);
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   const active = d.owners.filter(o => o.isActive).length;
 
   const call = (key, fn) => act(async () => {
@@ -31,16 +32,16 @@ export default function PlatformOwners() {
     setD(await api(`/platform/owners/${o.id}/resend`, { method: 'POST' }));
     toast(`A new link was sent to ${o.email}. The old one no longer works.`);
   });
-  const resetTwoFactor = o => {
-    if (!window.confirm(`Reset ${o.name}'s two-factor sign-in? Their passkeys, authenticator app and recovery codes stop working, they are signed out, `
-      + 'and they set it up again at their next sign-in. Only do this if you have checked with them, for example by phone.')) return;
+  const resetTwoFactor = async o => {
+    if (!await ask(`Reset ${o.name}'s two-factor sign-in? Their passkeys, authenticator app and recovery codes stop working, they are signed out, `
+      + 'and they set it up again at their next sign-in. Only do this if you have checked with them, for example by phone.', 'Reset two-factor')) return;
     call(o.id, async () => {
       setD(await api(`/platform/owners/${o.id}/reset-two-factor`, { method: 'POST' }));
       toast(`${o.name}'s two-factor sign-in was reset`);
     });
   };
-  const setActive = (o, on) => {
-    if (!on && !window.confirm(`Switch off ${o.name}? They are signed out at once and cannot sign in until switched back on.`)) return;
+  const setActive = async (o, on) => {
+    if (!on && !await ask(`Switch off ${o.name}? They are signed out at once and cannot sign in until switched back on.`, 'Switch off')) return;
     call(o.id, async () => {
       setD(await api(`/platform/owners/${o.id}/active`, { method: 'POST', body: { active: on } }));
       toast(on ? `${o.name} can sign in again` : `${o.name} is switched off and signed out`);

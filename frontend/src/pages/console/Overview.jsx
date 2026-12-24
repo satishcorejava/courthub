@@ -6,14 +6,14 @@ import BusinessFeatures, { RequestsCard } from '../PlatformFeatures.jsx';
 import { Log } from './Activity.jsx';
 import { Title } from './Console.jsx';
 import { needsAttention, STATES } from './state.js';
+import { Wait } from '../../ui.jsx';
 
 /** How the platform is doing, what needs a person, and what changed lately. */
 export default function Overview() {
   const [d, reload, error] = useData('/platform/overview');
-  const [log, reloadLog] = useData('/platform/activity?limit=8');
+  const [log, reloadLog, logError] = useData('/platform/activity?limit=8');
   const [feat, setFeat] = useState(null);
-  if (error) return <div className="card empty">{error.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   const k = d.kpis, inr = c => money(Number(c), 'INR');
   const attention = needsAttention(d.tenants);
   const most = Math.max(1, ...d.plans.map(p => d.tenants.filter(t => t.planId === p.id).length));
@@ -50,7 +50,7 @@ export default function Overview() {
 
       <section className="card mt" aria-labelledby="rec-h">
         <div className="row between"><h3 id="rec-h">Recent changes</h3><Link className="small" to="/console/activity">See all</Link></div>
-        <Log rows={log?.activity} />
+        <Log rows={log?.activity} error={logError} retry={reloadLog} />
       </section>
       {feat && <BusinessFeatures {...feat} edit onClose={() => setFeat(null)} onChanged={() => { reload(); reloadLog(); }} />}
     </>

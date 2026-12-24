@@ -1,37 +1,30 @@
 import { useState } from 'react';
 import { useApp } from '../../app-context.jsx';
-import { useAction, useData } from '../../hooks.js';
+import { useAction, useData, useSubmit } from '../../hooks.js';
 import { api } from '../../lib.js';
+import { ask, FormError, PasswordInput, Wait } from '../../ui.jsx';
 
 /** Connects the business's own Razorpay account: customer money goes straight to the business. */
 export default function Payments() {
   const { toast } = useApp();
-  const [d, , error] = useData('/admin/payments');
+  const [d, reload, error] = useData('/admin/payments');
   const [data, setData] = useState(null);
   const [form, setForm] = useState({ keyId: '', keySecret: '', webhookSecret: '' });
-  const [busy, setBusy] = useState(false);
   const act = useAction();
   const p = data || d;
 
-  const connect = act(async e => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      setData(await api('/admin/payments/razorpay', { method: 'POST', body: form }));
-      setForm({ keyId: '', keySecret: '', webhookSecret: '' });
-      toast('Razorpay connected. Customers can now pay by UPI and card.');
-    } finally {
-      setBusy(false);
-    }
+  const [connect, refused, busy] = useSubmit(async () => {
+    setData(await api('/admin/payments/razorpay', { method: 'POST', body: form }));
+    setForm({ keyId: '', keySecret: '', webhookSecret: '' });
+    toast('Razorpay connected. Customers can now pay by UPI and card.');
   });
   const disconnect = act(async () => {
-    if (!window.confirm('Disconnect Razorpay? Customers will only be able to pay cash at the counter.')) return;
+    if (!await ask('Disconnect Razorpay? Customers will only be able to pay cash at the counter.', 'Disconnect')) return;
     setData(await api('/admin/payments/razorpay', { method: 'DELETE' }));
     toast('Razorpay disconnected');
   });
 
-  if (error) return <div className="card empty">{error.message}</div>;
-  if (!p) return <div className="empty">Loading…</div>;
+  if (!p) return <Wait error={error} retry={reload} />;
   return (
     <>
       <div className="card">
@@ -47,7 +40,7 @@ export default function Payments() {
           <>
             <div className="tablewrap"><table><tbody>
               <tr><th>Key ID</th><td><code>{p.keyId}</code> {p.keyId.startsWith('rzp_test_') && <span className="pill warn">test mode</span>}</td></tr>
-              <tr><th>Connected</th><td>{new Date(p.connectedAt).toLocaleString()}</td></tr>
+              <tr><th>Connected</th><td>{new Date(p.connectedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>
               <tr><th>Webhook</th><td>{p.webhookSecretSet ? <span className="pill ok">secret saved</span> : <span className="pill warn">not set up</span>}</td></tr>
             </tbody></table></div>
             <button className="danger mt" onClick={disconnect}>Disconnect Razorpay</button>
@@ -60,14 +53,15 @@ export default function Payments() {
         <ol className="small muted">
           <li>In the Razorpay Dashboard open <b>Account &amp; Settings → API Keys</b> and generate a key. Use Test Mode keys first.</li>
           <li>Under <b>Webhooks</b>, add this URL with the events <b>payment.captured</b> and <b>order.paid</b>, and choose a secret:
-            <div><code style={{ wordBreak: 'break-all' }}>{p.webhookUrl}</code></div>
+            <div><code className="link">{p.webhookUrl}</code></div>
             The webhook confirms payments even if a customer closes the page before returning.</li>
           <li>In <b>Payment capture</b> settings, turn on automatic capture.</li>
         </ol>
-        <form className="form" style={{ maxWidth: 460 }} onSubmit={connect}>
+        <form className="form narrow" onSubmit={connect}>
           <label>Key ID<input required placeholder="rzp_test_…" autoComplete="off" value={form.keyId} onChange={e => setForm({ ...form, keyId: e.target.value })} /></label>
-          <label>Key secret<input required type="password" autoComplete="off" value={form.keySecret} onChange={e => setForm({ ...form, keySecret: e.target.value })} /></label>
-          <label>Webhook secret (recommended)<input type="password" autoComplete="off" value={form.webhookSecret} onChange={e => setForm({ ...form, webhookSecret: e.target.value })} /></label>
+          <label>Key secret<PasswordInput required autoComplete="off" value={form.keySecret} onChange={e => setForm({ ...form, keySecret: e.target.value })} /></label>
+          <label>Webhook secret (recommended)<PasswordInput autoComplete="off" value={form.webhookSecret} onChange={e => setForm({ ...form, webhookSecret: e.target.value })} /></label>
+          <FormError>{refused}</FormError>
           <button className="primary" disabled={busy}>{busy ? 'Checking keys with Razorpay…' : 'Save and connect'}</button>
           <p className="small muted">We check the keys with Razorpay before saving. Secrets are stored encrypted and never shown again.</p>
         </form>

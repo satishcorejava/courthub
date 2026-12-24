@@ -14,20 +14,30 @@ export class ApiError extends Error {
 let reauth = null;
 export const setReauth = fn => { reauth = fn; };
 
-export async function api(path, { method = 'GET', body, retried = false } = {}) {
+const sending = new Map(); // changes on their way: a double tap gets the first tap's answer instead of doing it twice
+
+export function api(path, options = {}) {
+  const { method = 'GET', body } = options;
+  if (method === 'GET') return request(path, options);
+  const key = `${method} ${path} ${JSON.stringify(body ?? {})}`;
+  if (!sending.has(key)) sending.set(key, request(path, options).finally(() => sending.delete(key)));
+  return sending.get(key);
+}
+
+async function request(path, { method = 'GET', body, retried = false } = {}) {
   const opts = { method, credentials: 'same-origin', headers: {} };
   if (method !== 'GET') {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body ?? {});
   }
-  const res = await fetch('/api' + path, opts);
+  const res = await fetch('/api' + path, opts).catch(() => { throw new ApiError("Can't connect. Check your internet connection and try again.", 0, 'OFFLINE'); });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const err = new ApiError(data?.error || `Request failed (${res.status})`, res.status, data?.code);
-    // A platform change needs two-factor confirmed in the last 15 minutes: ask, then try once more.
+    // A sensitive change needs "it's you" confirmed in the last 15 minutes: ask, then try once more.
     if (data?.code === 'REAUTH_REQUIRED' && reauth && !retried) {
       const ok = await reauth().then(() => true, () => false);
-      if (ok) return api(path, { method, body, retried: true });
+      if (ok) return request(path, { method, body, retried: true });
     }
     // Any page can hear that the session is over (the console goes back to its sign-in).
     if (data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new CustomEvent('courthub:signed-out', { detail: err.message }));
@@ -47,7 +57,7 @@ export const passkeysSupported = () => typeof window !== 'undefined' && !!window
 export function passkeyError(e) {
   if (e?.name === 'NotAllowedError') return 'The passkey request was cancelled or timed out.';
   if (e?.name === 'InvalidStateError') return 'This device already has a passkey for your account.';
-  if (e?.name === 'SecurityError') return 'Passkeys need this site to be opened at its own secure address.';
+  if (e?.name === 'SecurityError') return 'Passkeys only work on the main CourtHub address, not on this one. Use an authenticator app here.';
   return e?.message || 'The passkey did not work.';
 }
 
@@ -88,15 +98,25 @@ export async function signWithPasskey(o) {
 }
 
 export const money = (cents, currency = 'INR') =>
-  new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
 
 export function ago(iso) {
   const m = Math.round((Date.now() - new Date(iso)) / 60e3);
   if (m < 1) return 'just now';
   if (m < 60) return `${m} min ago`;
   if (m < 48 * 60) return `${Math.round(m / 60)} h ago`;
-  return new Date(iso).toLocaleDateString();
+  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+/** Work in progress (a half-made bill, a round being taken): survives a reload or a trip to another screen, not a closed tab. */
+export const draft = {
+  get(k, d) {
+    try { return JSON.parse(sessionStorage.getItem(k)) ?? d; } catch { return d; }
+  },
+  set(k, v) {
+    try { if (v && Object.keys(v).length) sessionStorage.setItem(k, JSON.stringify(v)); else sessionStorage.removeItem(k); } catch { /* storage unavailable */ }
+  },
+};
 
 export const store = {
   get(k, d) {
@@ -145,7 +165,8 @@ const towards = (h, t, against, target) => {
 
 /**
  * From any brand colour: the fill for buttons and the ink on it (white, or dark on light brands such as yellow), and the
- * colour for links and accent text on light and on dark backgrounds.
+ * colour for links and accent text on light and on dark backgrounds, which must also read on the accent's own tint
+ * (--accent-soft: selected menu entries, tags).
  */
 export function accentShades(hex) {
   let fill = hex, ink = '#ffffff';
@@ -153,7 +174,7 @@ export function accentShades(hex) {
     if (lum(hex) > 0.3 && contrast(hex, '#1a1a1a') >= 4.6) ink = '#1a1a1a';
     else fill = towards(hex, '#000000', '#ffffff', 4.6);
   }
-  return { fill, ink, fgLight: towards(hex, '#000000', '#f6f6f7', 4.6), fgDark: towards(hex, '#ffffff', '#15151a', 4.6) };
+  return { fill, ink, fgLight: towards(hex, '#000000', mix('#f6f6f7', fill, 0.11), 4.6), fgDark: towards(hex, '#ffffff', mix('#15151a', fill, 0.2), 4.6) };
 }
 
 const DEFAULT_ACCENT = '#ea580c';
@@ -167,12 +188,25 @@ export function applyBrand(brand) {
   root.setProperty('--accent-fg-d', a.fgDark);
   const icon = document.querySelector('link[rel="icon"]');
   if (icon) icon.href = brand?.logo || DEFAULT_ICON;
-  document.title = brand?.name || 'CourtHub';
+}
+
+let audio = null;
+/** The page's one sound player. Browsers keep it silent until the person has tapped the page once. */
+function sound() {
+  if (!audio && typeof AudioContext !== 'undefined') audio = new AudioContext();
+  return audio;
+}
+export const soundBlocked = () => { const a = sound(); return !!a && a.state !== 'running'; };
+/** Call from a tap. Resolves to whether sound now works. */
+export async function allowSound() {
+  try { await sound()?.resume(); } catch { /* still blocked */ }
+  return !soundBlocked();
 }
 
 export function beep() {
   try {
-    const ctx = new AudioContext();
+    const ctx = sound();
+    if (!ctx || ctx.state !== 'running') return;
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = 880;
     g.gain.setValueAtTime(0.2, ctx.currentTime);

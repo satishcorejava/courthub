@@ -50,6 +50,8 @@ The original all-in-one Node prototype was removed from the repository; it is ke
 | — | Table QR page in the same design: table number in the top panel, waiter and bill calls, menu or bill, order sheet to review before sending. The menu and cart lines are shared with the store in `components/StoreMenu.jsx` | Done |
 | — | Staff app for phones, tablets and computers: sidebar, slim rail or bottom bar (`components/StaffNav.jsx`), tables that turn into cards when narrow (`components/TableWrap.jsx`), menu items as a list, one-hand counter and kitchen on phones | Done |
 | — | Platform console at `/console` (V23): its own sign-in that accepts only platform owners, then two-factor. Businesses (search, filters, one page each: plan, trial, entitlements, limits, managers, suspend with a reason), an entitlements grid of every business against every feature, plans that can be created, copied, taken off sale or deleted, add-ons, team, emails, and a log of every change. New owners are emailed a link to choose their password (`pages/console/`) | Done |
+| — | One design for every screen: the same frame for every staff role (cashiers, waiters and kitchen staff included), shared loading, error, empty and confirm states (`frontend/src/ui.jsx`), a "Not connected" notice while live updates are down, unsaved entries kept or asked about, a pickup board made for a TV, page titles, 44px touch targets, and AA contrast in light and dark for any brand colour | Done |
+| — | Security hardening (V24): sessions end on the server when you sign out, sign-in lockout for every account, two-factor for business owners (optional) and password or second step asked again (15 minutes) for payment details and owners, the internal key checked on every request however its path is written, request size limits, start-up refused with development keys or mock payments on a public `PUBLIC_URL` (`ProductionChecks`), reserved web addresses, invitations only from a confirmed email, a limit on unpaid cash orders per phone, and cash totals hidden from a cashier until the drawer is counted | Done |
 
 ## Run it (development)
 
@@ -92,7 +94,7 @@ cd D:\Hotel\backend; .\mvnw.cmd test
 cd D:\Hotel\bff; npm test
 ```
 
-- **Backend (83 tests, about 2 minutes):** each run starts the real backend on its own throwaway embedded
+- **Backend (about 2 minutes):** each run starts the real backend on its own throwaway embedded
   PostgreSQL, so your database is never touched. Razorpay calls go to a fake HTTP client, so no internet or keys are needed.
   - **Unit:** secret encryption, Razorpay payment and subscription signatures, webhook parsing, phone numbers,
     email escaping, order status.

@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { useApp } from '../app-context.jsx';
 import Icon from '../components/Icon.jsx';
 import { api, money } from '../lib.js';
+import { PasswordInput, Wait } from '../ui.jsx';
 
 const DEFAULT_PLAN = { restaurant: 'solo', food_court: 'pro' };
 const TYPES = [
@@ -26,12 +27,12 @@ export default function Signup() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [slugStatus, setSlugStatus] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [show, setShow] = useState(false);
   const [err, setErr] = useState('');
-  const [failed, setFailed] = useState('');
+  const [failed, setFailed] = useState(null);
   const timer = useRef();
 
-  useEffect(() => { api('/signup/plans').then(setInfo).catch(e => setFailed(e.message)); }, []);
+  const load = () => api('/signup/plans').then(d => { setInfo(d); setFailed(null); }, setFailed);
+  useEffect(() => { load(); }, []);
   useEffect(() => {
     clearTimeout(timer.current);
     if (f.slug.length < 3) { setSlugStatus(null); return undefined; }
@@ -40,17 +41,16 @@ export default function Signup() {
     return () => clearTimeout(timer.current);
   }, [f.slug]);
 
-  if (site?.mode === 'tenant') return <div className="card empty">Page not found.</div>;
+  if (site?.mode === 'tenant') return <div className="card empty"><h2>Page not found</h2><p><Link to="/">Go home</Link></p></div>;
   if (me) return <Navigate to="/staff" replace />;
-  if (failed) return <div className="card empty">{failed} <Link to="/">Go home</Link></div>;
-  if (!info) return <div className="empty">Loading…</div>;
+  if (!info) return <Wait error={failed} retry={load} />;
 
   const isR = f.businessType === 'restaurant';
   const plans = info.plans.filter(p => p.audience === 'all' || p.audience === f.businessType);
   // The usual choice may have been taken off sale: then the first plan on offer.
   const planId = plans.some(p => p.id === f.planId) ? f.planId : plans[0]?.id;
   const plan = plans.find(p => p.id === planId);
-  const trialEnds = new Date(Date.now() + info.trialDays * 864e5).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+  const trialEnds = new Date(Date.now() + info.trialDays * 864e5).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' });
   const slugTaken = slugStatus?.s === f.slug && !slugStatus.available;
   const pickType = v => { set({ businessType: v, planId: DEFAULT_PLAN[v] }); navigate(`/signup/${v === 'food_court' ? 'food-court' : 'restaurant'}`, { replace: true }); };
   const set = patch => setF(x => ({ ...x, ...patch }));
@@ -124,8 +124,7 @@ export default function Signup() {
               <label>Your name<input required maxLength={80} autoComplete="name" value={f.ownerName} onChange={e => set({ ownerName: e.target.value })} /></label>
               <label>Email<input type="email" required autoComplete="email" value={f.email} onChange={e => set({ email: e.target.value })} /></label>
               <div className="su-wide su-field"><label htmlFor="su-pass">Password</label>
-                <span className="con-pw"><input id="su-pass" type={show ? 'text' : 'password'} minLength={8} required autoComplete="new-password" aria-describedby="su-pass-note" value={f.password} onChange={e => set({ password: e.target.value })} />
-                  <button type="button" className="link-btn" aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button></span>
+                <PasswordInput id="su-pass" minLength={8} required autoComplete="new-password" aria-describedby="su-pass-note" value={f.password} onChange={e => set({ password: e.target.value })} />
                 <span id="su-pass-note" className="su-note">At least 8 characters</span></div>
             </div>
             <div className="sr-trap" aria-hidden="true"><label>Website<input tabIndex={-1} autoComplete="off" value={f.website} onChange={e => set({ website: e.target.value })} /></label></div>

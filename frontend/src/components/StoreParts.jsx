@@ -22,6 +22,11 @@ export function StoreHero({ name, tagline, location, logo, coverUrl, children, a
   );
 }
 
+/** The page could not load: say why, and offer to try again. */
+export function StoreProblem({ message, retry, t }) {
+  return <div className="card empty" role="alert"><h2>{message}</h2><button onClick={retry}>{t('retry')}</button></div>;
+}
+
 /** Menu language, shown in its own script. */
 export function LangSelect({ langs, lang, onChange, label }) {
   return (

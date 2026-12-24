@@ -10,13 +10,13 @@ function Item({ item, base, onClick }) {
   return (
     <NavLink to={`${base}/${item.key}`} className={on} onClick={onClick}>
       <Icon name={item.icon || item.key} /><span className="nav-l">{item.label}</span><span className="nav-s">{item.short || item.label}</span>
-      {item.locked && <span className="nav-lock" title="Add-on" aria-label="(add-on)">🔒</span>}
+      {item.locked && <span className="nav-lock" title="Add-on"><Icon name="lock" /><span className="sr-only">(add-on)</span></span>}
     </NavLink>
   );
 }
 
 /**
- * The owner's navigation, from groups [{ title, items: [{ key, label, short, icon, locked }] }]: a sidebar on computers, a slim
+ * The staff navigation, from groups [{ title, items: [{ key, label, short, icon, locked }] }]: a sidebar on computers, a slim
  * rail with short labels on tablets, and on phones a bar of the main screens at the bottom with the rest under More.
  * The platform console uses it too, with its own base path, name, mark, role and where signing out leads.
  */
@@ -35,14 +35,14 @@ export default function StaffNav({ groups, main, base = '/staff', name, mark, ro
   // The current screen stays visible in a rail that is taller than the window.
   const side = useRef(null);
   useEffect(() => { side.current?.querySelector('a.on')?.scrollIntoView({ block: 'nearest' }); }, [pathname]);
-  const leave = async () => { close(); await signOut(); navigate(out); };
+  const leave = async () => { close(); if (await signOut()) navigate(out); };
   const list = groups.map(g => (
     <div className="nav-group" key={g.title}><div className="nav-title">{g.title}</div>{g.items.map(i => <Item key={i.key} item={i} base={base} />)}</div>
   ));
 
   return (
     <>
-      <nav className="sidenav" aria-label="Admin sections">
+      <nav className="sidenav" aria-label="Sections">
         <div className="biz">{t.logo ? <img src={t.logo} alt="" /> : <span className="logo-mark">{mark || t.name[0]}</span>}<span>{t.name}</span></div>
         <div className="nav-scroll" ref={side}>{list}</div>
         <div className="nav-user">

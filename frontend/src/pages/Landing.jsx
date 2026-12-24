@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, terms } from '../lib.js';
 import Icon from '../components/Icon.jsx';
+import { Wait } from '../ui.jsx';
 
 const FEATURES = [
   ['phone', 'Order & pay by phone', 'Customers scan a QR code, order from the menu and pay by UPI or card. No app to install.'],
@@ -14,7 +15,9 @@ const FEATURES = [
 
 export default function Landing() {
   const [courts, setCourts] = useState(null);
-  useEffect(() => { api('/public/courts').then(r => setCourts(r.courts)).catch(() => setCourts([])); }, []);
+  const [error, setError] = useState(null);
+  const load = useCallback(() => api('/public/courts').then(r => { setCourts(r.courts); setError(null); }, setError), []);
+  useEffect(() => { load(); }, [load]);
 
   return (
     <>
@@ -30,12 +33,13 @@ export default function Landing() {
       </section>
       <div className="grid features">
         {FEATURES.map(([ic, t, d]) => (
-          <div className="card feature" key={t}><div className="ic"><Icon name={ic} /></div><h3>{t}</h3><p>{d}</p></div>
+          <div className="card feature" key={t}><div className="ic"><Icon name={ic} /></div><h2>{t}</h2><p>{d}</p></div>
         ))}
       </div>
-      <div className="section-title"><h2>Order now</h2>{courts && <span className="muted small">{courts.length} places on CourtHub</span>}</div>
+      <div className="section-title"><h2>Order now</h2>{courts?.length > 0 && <span className="muted small">{courts.length} place{courts.length === 1 ? '' : 's'} on CourtHub</span>}</div>
       <div className="grid g-items">
-        {courts === null && <div className="empty">Loading…</div>}
+        {courts === null && <Wait error={error} retry={load} />}
+        {courts?.length === 0 && <div className="card empty"><h2>No places yet</h2><p>Be the first: <Link to="/signup">start a free trial</Link>.</p></div>}
         {courts?.map(c => (
           <div className="card biz-card" key={c.slug}>
             <div className="row between">

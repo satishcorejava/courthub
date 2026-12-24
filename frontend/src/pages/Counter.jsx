@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { useNavigate } from 'react-router';
 import { useApp, usePageBrand } from '../app-context.jsx';
-import { useAction, useData } from '../hooks.js';
-import { ago, api, dishEmoji, hueOf, money, store, terms } from '../lib.js';
+import { useAction, useData, useWakeLock } from '../hooks.js';
+import { ago, api, dishEmoji, draft, hueOf, money, store, terms } from '../lib.js';
 import Icon from '../components/Icon.jsx';
 import { BillHead, BillRows, cartBill } from '../bill.jsx';
 import { cartKey, hasOptions, OptionPicker, orderLine, resolveLine } from '../options.jsx';
@@ -12,6 +12,7 @@ import { DrawerButton, DrawerPanel, ShiftHistory } from './CashDrawer.jsx';
 import UpiQrSale from './UpiQrSale.jsx';
 import { keyFromKeyboard, MAX_QTY, parseEntry, pressKey } from '../counterEntry.js';
 import { hoursText } from '../menuGroups.js';
+import { ask, FormError, Wait } from '../ui.jsx';
 
 const METHODS = [['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card']];
 const toCents = v => Math.round(parseFloat(String(v).replace(/,/g, '')) * 100);
@@ -26,13 +27,16 @@ function Billing({ kiosk }) {
   const { toast, me } = useApp();
   const act = useAction();
   const navigate = useNavigate();
-  const [d, reload] = useData('/counter');
+  const [d, reload, error] = useData('/counter');
   const [view, setView] = useState('bill'); // 'bill' or 'report'
   const [drawer, setDrawer] = useState(null); // 'waiting', 'recent' or null
   const [paying, setPaying] = useState(false);
   const [stall, setStall] = useState('all');
   const [q, setQ] = useState('');
-  const [cart, setCart] = useState({});
+  const cartKeep = `ch.bill.${me.user.id}`;
+  const [cart, setCart] = useState(() => draft.get(cartKeep, {}));
+  useEffect(() => draft.set(cartKeep, cart), [cartKeep, cart]);
+  const [refused, setRefused] = useState(''); // why the payment could not be recorded
   const [last, setLast] = useState(null); // the line added most recently
   const [name, setName] = useState('');
   const [method, setMethod] = useState('cash');
@@ -50,6 +54,7 @@ function Billing({ kiosk }) {
   const [qrSale, setQrSale] = useState(null); // { order, upi }: waiting for a UPI QR payment
   const [ownUpi, setOwnUpi] = useState(false); // UPI to the business's own ID, confirmed by staff
   const [flash, setFlash] = useState(null);
+  const [billView, setBillView] = useState(false); // phones show the items or the bill, not both
   const search = useRef(null);
   const lastLine = useRef(null);
   const keyHandler = useRef(null);
@@ -77,7 +82,7 @@ function Billing({ kiosk }) {
   const byId = useMemo(() => new Map(items.map(i => [i.id, i])), [items]);
   const stallById = useMemo(() => new Map((d?.stalls || []).map(s => [s.id, s])), [d]);
   const byCode = useMemo(() => new Map(items.filter(i => i.code != null).map(i => [String(i.code), i])), [items]);
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
 
   const biz = d.business;
   const cur = biz.currency;
@@ -116,8 +121,8 @@ function Billing({ kiosk }) {
   };
   const dec = id => setCart(c => { const n = { ...c, [id]: c[id] - 1 }; if (n[id] <= 0) delete n[id]; return n; });
   const drop = id => setCart(c => { const n = { ...c }; delete n[id]; return n; });
-  const clear = () => { setCart({}); setName(''); setGiven(''); setRef(''); setMethod('cash'); setLast(null); setEntry(''); setParcel(false); };
-  const openPay = () => { if (lines.length) { setGiven(''); setPaying(true); } };
+  const clear = () => { setCart({}); setName(''); setGiven(''); setRef(''); setMethod('cash'); setLast(null); setEntry(''); setParcel(false); setBillView(false); };
+  const openPay = () => { if (lines.length) { setGiven(''); setRefused(''); setPaying(true); } };
 
   // Keypad: "105" + Add puts one item 105 on the bill; "3 × 105" + Add puts three.
   const typed = parseEntry(entry);
@@ -160,8 +165,9 @@ function Billing({ kiosk }) {
   const byQr = method === 'upi' && biz.upiQr && !ownUpi;
   const charge = async () => {
     if (!lines.length || busy) return;
-    if (method === 'cash' && change != null && change < 0) return toast('Cash received is less than the total', true);
+    if (method === 'cash' && change != null && change < 0) { setRefused('Cash received is less than the total'); return; }
     setBusy(true);
+    setRefused('');
     try {
       const r = await api('/counter/orders', {
         method: 'POST',
@@ -174,14 +180,15 @@ function Billing({ kiosk }) {
       showReceipt(r);
       reload();
     } catch (e) {
-      toast(e.message, true);
-      if (e.code === 'ITEM_UNAVAILABLE') { setPaying(false); reload(); }
+      if (e.code === 'ITEM_UNAVAILABLE') { toast(e.message, true); setPaying(false); reload(); } else setRefused(e.message);
     } finally {
       setBusy(false);
     }
   };
 
   const takePayment = act(async (o, m) => {
+    const how = m === 'cash' ? 'in cash' : `by ${m === 'upi' ? 'UPI' : 'card'}`;
+    if (!await ask(`Received ${money(o.totalCents, cur)} ${how} for order #${o.number}?`, 'Yes, received', { danger: false })) return;
     const r = await api(`/counter/orders/${o.id}/paid`, { method: 'PATCH', body: { paymentMethod: m } });
     toast(`Order #${o.number} paid by ${m.toUpperCase()}`);
     reload();
@@ -198,39 +205,39 @@ function Billing({ kiosk }) {
     navigate('/staff/kiosk');
   };
   const exitKiosk = () => {
-    if (open && !confirm('Leave kiosk mode? The bill in progress will be kept only until the page reloads.')) return;
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     navigate(me.user.role === 'cashier' ? '/staff' : '/staff/counter');
   };
 
   const bar = (
     <div className="cbar">
+      <h1 className="sr-only">Counter</h1>
       {kiosk && (
         <div className="cbar-biz">
           {biz.logo ? <img src={biz.logo} alt="" /> : <span className="logo-mark">{biz.name[0]}</span>}
           <span><b>{biz.name}</b><small>{me.user.name}</small></span>
         </div>
       )}
-      <div className="cbar-seg" role="tablist" aria-label="Counter">
-        <button role="tab" aria-selected={view === 'bill'} className={view === 'bill' ? 'on' : ''} onClick={() => setView('bill')}>Billing</button>
-        <button role="tab" aria-selected={view === 'report'} className={view === 'report' ? 'on' : ''} onClick={() => setView('report')}><span className="cbar-long">Closing report</span><span className="cbar-short">Report</span></button>
+      <div className="cbar-seg" role="group" aria-label="Counter">
+        <button aria-pressed={view === 'bill'} className={view === 'bill' ? 'on' : ''} onClick={() => setView('bill')}>Billing</button>
+        <button aria-pressed={view === 'report'} className={view === 'report' ? 'on' : ''} onClick={() => setView('report')}><span className="cbar-long">Closing report</span><span className="cbar-short">Report</span></button>
       </div>
       <span className="grow" />
       {view === 'bill' && (
         <>
           {shift?.available !== false && <DrawerButton state={shift} onOpen={() => { reloadShift(); setShiftPanel(true); }} />}
           <button className={`cbar-btn ${d.waiting.length ? 'alert' : ''}`} onClick={() => setDrawer('waiting')}>
-            📞 To pay<span className="cbar-long"> at counter</span> {d.waiting.length > 0 && <b className="cbar-count">{d.waiting.length}</b>}
+            <Icon name="phone" />Unpaid<span className="cbar-long"> orders</span> {d.waiting.length > 0 && <b className="cbar-count">{d.waiting.length}</b>}
           </button>
-          <button className="cbar-btn" onClick={() => setDrawer('recent')}>🧾 Recent<span className="cbar-long"> sales</span></button>
-          <div className="cbar-seg" role="radiogroup" aria-label="Item view">
-            <button role="radio" aria-checked={mode === 'classic'} className={mode === 'classic' ? 'on' : ''} onClick={() => chooseMode('classic')} title="Numbered items and keypad">Classic</button>
-            <button role="radio" aria-checked={mode === 'pictures'} className={mode === 'pictures' ? 'on' : ''} onClick={() => chooseMode('pictures')} title="Large pictures, for touch screens">Pictures</button>
+          <button className="cbar-btn" onClick={() => setDrawer('recent')}><Icon name="orders" />Recent<span className="cbar-long"> sales</span></button>
+          <div className="cbar-seg" role="group" aria-label="Item view">
+            <button aria-pressed={mode === 'classic'} className={mode === 'classic' ? 'on' : ''} onClick={() => chooseMode('classic')} title="Numbered items and keypad">Classic</button>
+            <button aria-pressed={mode === 'pictures'} className={mode === 'pictures' ? 'on' : ''} onClick={() => chooseMode('pictures')} title="Large pictures, for touch screens">Pictures</button>
           </div>
         </>
       )}
       {kiosk ? <KioskControls onExit={exitKiosk} /> : (
-        <button className="cbar-btn kiosk-btn" onClick={enterKiosk} title="Full screen counter without menus, keeps the screen awake">⛶ Kiosk mode</button>
+        <button className="cbar-btn kiosk-btn" onClick={enterKiosk} title="The counter alone on the screen, without menus; keeps the screen awake"><Icon name="expand" />Full screen</button>
       )}
     </div>
   );
@@ -240,7 +247,7 @@ function Billing({ kiosk }) {
   return (
     <div className="counter-app">
       {bar}
-      <div className={`terminal ${multiStall ? '' : 'no-rail'} ${mode}`}>
+      <div className={`terminal ${multiStall ? '' : 'no-rail'} ${mode} ${billView ? 'on-bill' : ''}`}>
         {multiStall && (
           <nav className="cat-rail" aria-label={railCats.length ? 'Menu categories' : T.Stalls}>
             <button aria-pressed={stall === 'all'} className={stall === 'all' ? 'on' : ''} onClick={() => setStall('all')}>
@@ -253,7 +260,7 @@ function Billing({ kiosk }) {
                 <span className="cr-emoji" aria-hidden="true">{c.emoji || '🍽️'}</span>
                 <span className="cr-name">{c.name}{c.stallId && d.stalls.length > 1 && <small className="cr-sub">{stallById.get(c.stallId)?.name}</small>}
                   {!c.isAvailable && <small>Sold out</small>}
-                  {c.openNow === false && <small className="cr-sub">🕒 {hoursText(c.hours)}</small>}</span>
+                  {c.openNow === false && <small className="cr-sub">Served {hoursText(c.hours)}</small>}</span>
                 <em>{items.filter(i => i.categoryId === c.id).length}</em>
               </button>
             ))}
@@ -278,7 +285,7 @@ function Billing({ kiosk }) {
                 const first = exact && sellable(exact) ? exact : shown.find(sellable);
                 if (first) { add(first); setQ(''); }
               }} />
-            {q ? <button className="ghost sm" onClick={() => setQ('')} aria-label="Clear search">✕</button> : <kbd title="Press / to search">/</kbd>}
+            {q ? <button className="ghost sm" onClick={() => setQ('')} aria-label="Clear search"><Icon name="close" /></button> : <kbd title="Press / to search">/</kbd>}
           </div>
           <div className={mode === 'classic' ? 'num-grid' : 'pos-grid'}>
             {shown.length === 0 && <div className="empty">No items match.</div>}
@@ -321,15 +328,16 @@ function Billing({ kiosk }) {
 
         <aside className="bill" aria-label="Bill">
           <div className="bill-head">
+            <button className="bill-back" onClick={() => setBillView(false)}>← Items</button>
             <b>New sale</b>
             {count > 0 && <span className="pill">{count} item{count === 1 ? '' : 's'}</span>}
             <span className="grow" />
-            {lines.length > 0 && <button className="ghost sm" onClick={clear}>Clear bill</button>}
+            {lines.length > 0 && <button className="ghost sm" onClick={async () => { if (count < 2 || await ask(`Clear this bill? It has ${count} items.`, 'Clear bill')) clear(); }}>Clear bill</button>}
           </div>
           <div className="bill-cols" aria-hidden="true"><span>No.</span><span>Item</span><span>Qty</span><span>Amount</span></div>
           <div className="bill-lines">
             {lines.length === 0 ? (
-              <div className="bill-empty"><span aria-hidden="true">🧾</span>
+              <div className="bill-empty"><Icon name="orders" />
                 <p>{mode === 'classic' ? 'Type an item number on the keypad, or tap an item.' : 'Tap items to start a sale.'}</p></div>
             ) : lines.map(l => (
               <div key={l.key} ref={last === l.key ? lastLine : null} className={`bill-line ${last === l.key ? 'last' : ''}`}>
@@ -342,7 +350,7 @@ function Billing({ kiosk }) {
                   <button onClick={() => sellable(l.item) && addKey(l.key)} aria-label={`Add one ${l.item.name}`}>+</button>
                 </span>
                 <span className="bl-amt">{money(l.unitPriceCents * l.qty, cur)}
-                  <button className="bl-x" onClick={() => drop(l.key)} aria-label={`Remove ${l.item.name} from the bill`}>✕</button></span>
+                  <button className="bl-x" onClick={() => drop(l.key)} aria-label={`Remove ${l.item.name} from the bill`}><Icon name="close" /></button></span>
               </div>
             ))}
           </div>
@@ -359,6 +367,11 @@ function Billing({ kiosk }) {
             <span>Pay {money(total, cur)}</span><kbd>F9</kbd>
           </button>
         </aside>
+        {!billView && (count > 0 || mode === 'classic') && (
+          <button className={`to-bill ${count ? 'primary' : ''}`} onClick={() => { setBillView(true); window.scrollTo(0, 0); }}>
+            {count ? <><span>{count} item{count === 1 ? '' : 's'}</span><b>View bill · {money(total, cur)}</b></> : <span>Open the bill and keypad</span>}
+          </button>
+        )}
       </div>
 
       {qrSale && (
@@ -380,13 +393,13 @@ function Billing({ kiosk }) {
               const m = { F1: 'cash', F2: 'upi', F3: 'card' }[e.key];
               if (m) { e.preventDefault(); setMethod(m); return; }
               // Enter takes the payment even while a method button has focus (it would otherwise just press that button).
-              if (e.key === 'Enter' && e.target.getAttribute?.('role') === 'radio') { e.preventDefault(); charge(); }
+              if (e.key === 'Enter' && e.target.closest?.('.pay-methods')) { e.preventDefault(); charge(); }
             }}>
             <div className="pay-total"><span>Amount to pay · {count} item{count === 1 ? '' : 's'}</span><b>{money(total, cur)}</b></div>
-            <div className="pay-methods" role="radiogroup" aria-label="Payment method">
-              {[['cash', '💵', 'Cash', 'F1'], ['upi', '📱', 'UPI', 'F2'], ['card', '💳', 'Card', 'F3']].map(([k, ic, l, f]) => (
-                <button key={k} type="button" role="radio" aria-checked={method === k} className={method === k ? 'on' : ''} onClick={() => setMethod(k)}>
-                  <span aria-hidden="true">{ic}</span>{l}<kbd>{f}</kbd>
+            <div className="pay-methods" role="group" aria-label="Payment method">
+              {[['cash', 'cash', 'Cash', 'F1'], ['upi', 'phone', 'UPI', 'F2'], ['card', 'payments', 'Card', 'F3']].map(([k, ic, l, f]) => (
+                <button key={k} type="button" aria-pressed={method === k} className={method === k ? 'on' : ''} onClick={() => setMethod(k)}>
+                  <Icon name={ic} />{l}<kbd>{f}</kbd>
                 </button>
               ))}
             </div>
@@ -404,7 +417,7 @@ function Billing({ kiosk }) {
               </>
             )}
             {method === 'upi' && byQr && (
-              <p className="small upi-auto">📲 A QR for exactly {money(total, cur)} appears next. The sale confirms itself when the customer pays
+              <p className="small upi-auto">A QR for exactly {money(total, cur)} appears next. The sale confirms itself when the customer pays
                 {biz.upiQr === 'test' && <b> (test mode: no money moves)</b>}.{' '}
                 <button type="button" className="link-btn small" onClick={() => setOwnUpi(true)}>Customer paid to our own UPI ID instead</button></p>
             )}
@@ -419,6 +432,7 @@ function Billing({ kiosk }) {
               <input value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="Counter" /></label>
             <label className="check"><input type="checkbox" checked={autoPrint}
               onChange={e => { setAutoPrint(e.target.checked); store.set('ch.autoprint', e.target.checked); }} /> Print the receipt automatically</label>
+            <FormError>{refused}</FormError>
             <div className="pay-actions">
               <button type="button" onClick={() => setPaying(false)}>Back <kbd>Esc</kbd></button>
               <button type="submit" className="primary" disabled={busy || (method === 'cash' && change != null && change < 0)}>
@@ -433,8 +447,8 @@ function Billing({ kiosk }) {
         <div className="modal drawer" onClick={e => e.target === e.currentTarget && setDrawer(null)}>
           <div className="card">
             <div className="row between">
-              <h3 style={{ margin: 0 }}>{drawer === 'waiting' ? 'Waiting to pay at the counter' : 'Recent counter sales'}</h3>
-              <button className="ghost sm" onClick={() => setDrawer(null)} aria-label="Close">✕</button>
+              <h3>{drawer === 'waiting' ? 'Unpaid orders' : 'Recent counter sales'}</h3>
+              <button className="ghost sm" onClick={() => setDrawer(null)} aria-label="Close"><Icon name="close" /></button>
             </div>
             {drawer === 'waiting' && (d.waiting.length === 0 ? <p className="small muted">Phone orders marked "pay at counter" and self-order kiosk orders appear here. Kiosk orders go to the kitchen once paid.</p> : d.waiting.map(o => (
               <div key={o.id} className="waiting">
@@ -500,7 +514,7 @@ function Keypad({ entry, typed, typedItem, cur, onKey, onAdd }) {
 function Clock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 10000); return () => clearInterval(id); }, []);
-  return <span className="cbar-clock">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>;
+  return <span className="cbar-clock">{now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>;
 }
 
 /** Clock, connection, full-screen and exit buttons shown in kiosk mode. */
@@ -520,9 +534,9 @@ function KioskControls({ onExit }) {
       {!online && <span className="pill bad">Offline</span>}
       <Clock />
       <button className="cbar-btn" aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()).catch?.(() => {})}>
-        {full ? '⤡' : '⛶'}<span className="cbar-long">{full ? ' Exit full screen' : ' Full screen'}</span>
+        <Icon name="expand" /><span className="cbar-long">{full ? 'Exit full screen' : 'Full screen'}</span>
       </button>
-      <button className="cbar-btn" onClick={onExit}>Exit<span className="cbar-long"> kiosk</span></button>
+      <button className="cbar-btn" onClick={onExit}>Exit</button>
     </>
   );
 }
@@ -537,18 +551,9 @@ export function Kiosk() {
   usePageBrand({ slug: t.slug, name: t.name, logo: t.logo, color: t.brandColor });
   useEffect(() => {
     document.body.classList.add('kiosk-on');
-    let lock = null;
-    const awake = async () => {
-      try { if (document.visibilityState === 'visible' && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch { /* not supported or refused */ }
-    };
-    awake();
-    document.addEventListener('visibilitychange', awake);
-    return () => {
-      document.body.classList.remove('kiosk-on');
-      document.removeEventListener('visibilitychange', awake);
-      lock?.release().catch(() => {});
-    };
+    return () => document.body.classList.remove('kiosk-on');
   }, []);
+  useWakeLock();
   return <div className="kiosk"><Counter kiosk /></div>;
 }
 
@@ -590,7 +595,7 @@ export function Receipt({ order: o, biz, changeCents }) {
       <BillHead biz={biz} taxes={o.taxes} />
       <div className="r-token">TOKEN #{o.number}</div>
       {o.parcel && <div className="r-center"><b>PARCEL</b></div>}
-      <div className="r-row"><span>{when.toLocaleDateString()} {when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span>{o.customerName}</span></div>
+      <div className="r-row"><span>{when.toLocaleDateString('en-IN')} {when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span><span>{o.customerName}</span></div>
       <div className="r-rule" />
       {o.tickets.map(t => (
         <div key={t.id}>
@@ -624,19 +629,19 @@ function ClosingReport() {
   const [date, setDate] = useState(todayLocal);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
   const [r, reload, error] = useData(`/counter/report?date=${date}&tz=${encodeURIComponent(tz)}`);
-  if (error) return <div className="card empty">{error.message}</div>;
+  if (error && !r) return <Wait error={error} retry={reload} />;
   const body = r && <ReportBody r={r} />;
   return (
     <div className="card">
-      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <h3 style={{ margin: 0 }}>Closing report</h3>
-        <div className="row" style={{ gap: 8 }}>
+      <div className="row between">
+        <h3>Closing report</h3>
+        <div className="row">
           <input type="date" value={date} max={todayLocal()} onChange={e => setDate(e.target.value)} aria-label="Day" />
           <button onClick={reload}>Refresh</button>
           <button className="primary" onClick={() => window.print()} disabled={!r}>Print</button>
         </div>
       </div>
-      {!r ? <div className="empty">Loading…</div> : body}
+      {!r ? <Wait /> : body}
       {r && <PrintArea><div className="receipt">{body}</div></PrintArea>}
     </div>
   );
@@ -645,6 +650,16 @@ function ClosingReport() {
 export function ReportBody({ r, shift }) {
   const cur = r.currency;
   const label = { cash: 'Cash', upi: 'UPI', card: 'Card' };
+  if (r.cashHidden) {
+    return (
+      <div className="report">
+        {!shift && <p className="small muted">{r.business} · {r.date} ({r.timeZone})</p>}
+        <p><b>{r.totals.orders} order{r.totals.orders === 1 ? '' : 's'}</b> so far.</p>
+        <p className="banner info"><span>The money figures appear after you count the drawer and close your shift, so the count is your own.</span></p>
+        {r.taken.length > 0 && <table><tbody>{r.taken.map((t, i) => <tr key={i}><td>{label[t.method] || t.method}</td><td className="num">{t.orders}</td><td className="num">{money(t.totalCents, cur)}</td></tr>)}</tbody></table>}
+      </div>
+    );
+  }
   const src = { counter: 'counter', online: 'phone orders', kiosk: 'self-order kiosk' };
   return (
     <div className="report">

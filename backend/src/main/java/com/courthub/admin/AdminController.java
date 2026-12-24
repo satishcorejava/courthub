@@ -47,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminController {
   private static final Pattern LOGO = Pattern.compile("^data:image/(png|jpeg|webp|svg\\+xml);base64,[A-Za-z0-9+/]+={0,2}$");
   private static final Pattern DOMAIN = Pattern.compile("^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,62}$");
+  private static final int MAX_INVITES_A_DAY = 30;
   private static final String LIVE = "('pending','paid')";
 
   private final JdbcClient jdbc;
@@ -81,6 +82,12 @@ public class AdminController {
 
   private TenantRow owner(HttpServletRequest req) {
     return Auth.require(req, "court_admin").tenant();
+  }
+
+  /** Tells every owner and manager that where customers' money goes has changed, so nobody can do it quietly. */
+  private void paymentsChanged(HttpServletRequest req, TenantRow t, String what) {
+    mailer.toOwners(t, "payment_details_changed", obj("who", Auth.require(req).user().name(), "what", what, "at", java.time.OffsetDateTime.now(),
+        "link", mailer.link("staff/payments")), null);
   }
 
   private Map<String, Object> plan(TenantRow t) {
@@ -415,6 +422,7 @@ public class AdminController {
   @PostMapping("/payments/razorpay")
   public Map<String, Object> connectRazorpay(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
     TenantRow t = owner(req);
+    Auth.requireFresh(req);
     Map<String, Object> b = Check.body(body);
     String keyId = Check.str(b.get("keyId"), "Key ID", 64).trim();
     if (!keyId.matches("^rzp_(test|live)_[A-Za-z0-9]{6,40}$")) throw ApiException.bad("The Key ID should start with rzp_test_ or rzp_live_");
@@ -430,6 +438,7 @@ public class AdminController {
     jdbc.sql("""
         UPDATE tenants SET razorpay_key_id = ?, razorpay_key_secret_enc = ?, razorpay_webhook_secret_enc = ?, razorpay_connected_at = now()
         WHERE id = ?""").params(keyId, payments.encrypt(keySecret), webhookSecret.isEmpty() ? "" : payments.encrypt(webhookSecret), t.id()).update();
+    paymentsChanged(req, t, "connected a Razorpay account (" + keyId + ")");
     orders.menuChanged(t.id());
     return paymentsOut(tenants.byId(t.id()).orElseThrow());
   }
@@ -437,8 +446,10 @@ public class AdminController {
   @DeleteMapping("/payments/razorpay")
   public Map<String, Object> disconnectRazorpay(HttpServletRequest req) {
     TenantRow t = owner(req);
+    Auth.requireFresh(req);
     jdbc.sql("UPDATE tenants SET razorpay_key_id = '', razorpay_key_secret_enc = '', razorpay_webhook_secret_enc = '', razorpay_connected_at = NULL WHERE id = ?")
         .param(t.id()).update();
+    paymentsChanged(req, t, "disconnected the Razorpay account");
     orders.menuChanged(t.id());
     return paymentsOut(tenants.byId(t.id()).orElseThrow());
   }
@@ -508,9 +519,10 @@ public class AdminController {
     TenantRow t = owner(req);
     Map<String, Object> b = Check.body(body);
     String role = Check.oneOf(b.get("role"), "Role", List.of("court_admin", "stall_staff", "cashier", "waiter"));
+    if (role.equals("court_admin")) Auth.requireFresh(req); // a manager can do everything the owner can
     Object stallId = role.equals("stall_staff") ? ownStall(t, (String) b.get("stallId")).get("id") : null;
     String email = Check.email(b.get("email"));
-    String name = Check.str(b.get("name"), "Name", 80);
+    String name = Check.name(b.get("name"), "Name", 80);
     // With no password the person gets an email with a link to choose their own (valid 7 days).
     Object pw = b.get("password");
     boolean invite = pw == null || "".equals(pw);
@@ -519,6 +531,16 @@ public class AdminController {
       throw ApiException.conflict("That email is already registered", "EMAIL_TAKEN");
     }
     limits.check(t, "staff", 1);
+    if (invite) {
+      // Invitations are emails sent in CourtHub's name to an address someone typed in, so they are not open to anyone who just signed up.
+      if (Auth.require(req).user().emailVerifiedAt() == null) {
+        throw ApiException.conflict("Confirm your own email address first (we sent you a link), then invite your staff.", "VERIFY_EMAIL_FIRST");
+      }
+      if (jdbc.sql("SELECT COUNT(*) FROM emails WHERE tenant_id = ? AND template = 'account_ready' AND created_at > now() - interval '1 day'")
+          .param(t.id()).query(Integer.class).single() >= MAX_INVITES_A_DAY) {
+        throw new ApiException(429, "That is a lot of invitations for one day. Please try again tomorrow, or choose a password for them yourself.", "TOO_MANY_INVITES");
+      }
+    }
     UUID id = UUID.randomUUID();
     jdbc.sql("INSERT INTO users (id, tenant_id, stall_id, email, name, password_hash, role) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .params(id, t.id(), stallId, email, name, hash, role).update();
@@ -540,7 +562,10 @@ public class AdminController {
     boolean active = Check.bool(Check.body(body).get("isActive"), "isActive");
     if (u.id().equals(cu.user().id()) && !active) throw ApiException.conflict("You cannot deactivate your own account", "SELF");
     if (active && !Boolean.TRUE.equals(u.isActive())) limits.check(cu.tenant(), "staff", 1);
-    jdbc.sql("UPDATE users SET is_active = ? WHERE id = ?").params(active, u.id()).update();
+    if ("court_admin".equals(u.role())) Auth.requireFresh(req);
+    // Switching someone off also ends their sessions and any set-password link, so switching them on again does not revive those.
+    jdbc.sql("UPDATE users SET is_active = ?, token_version = token_version + ? WHERE id = ?").params(active, active ? 0 : 1, u.id()).update();
+    if (!active) tokens.revoke(u.id(), "reset_password");
     return obj("user", jdbc.sql("SELECT * FROM users WHERE id = ?").param(u.id()).query(UserRow.class).single().out());
   }
 
@@ -557,7 +582,7 @@ public class AdminController {
   public Map<String, Object> saveSettings(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
     TenantRow t = owner(req);
     Map<String, Object> b = Check.body(body);
-    if (b.containsKey("name")) jdbc.sql("UPDATE tenants SET name = ? WHERE id = ?").params(Check.str(b.get("name"), "Business name", 80), t.id()).update();
+    if (b.containsKey("name")) jdbc.sql("UPDATE tenants SET name = ? WHERE id = ?").params(Check.name(b.get("name"), "Business name", 80), t.id()).update();
     if (b.containsKey("location")) jdbc.sql("UPDATE tenants SET location = ? WHERE id = ?").params(Check.str(b.get("location"), "Location", 120, true), t.id()).update();
     if (b.containsKey("taxRateBp")) jdbc.sql("UPDATE tenants SET tax_rate_bp = ? WHERE id = ?").params(Check.integer(b.get("taxRateBp"), "Tax rate", 0, 5000), t.id()).update();
     if (b.containsKey("taxMode")) jdbc.sql("UPDATE tenants SET tax_mode = ? WHERE id = ?").params(Check.oneOf(b.get("taxMode"), "Tax type", List.of("simple", "gst")), t.id()).update();
@@ -580,7 +605,11 @@ public class AdminController {
       if (!upi.isEmpty() && !upi.matches("^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9]{1,32}$")) {
         throw ApiException.bad("Enter a UPI ID like yourshop@okaxis");
       }
-      jdbc.sql("UPDATE tenants SET upi_id = ? WHERE id = ?").params(upi, t.id()).update();
+      if (!upi.equals(jdbc.sql("SELECT upi_id FROM tenants WHERE id = ?").param(t.id()).query(String.class).single())) {
+        Auth.requireFresh(req);
+        jdbc.sql("UPDATE tenants SET upi_id = ? WHERE id = ?").params(upi, t.id()).update();
+        paymentsChanged(req, t, upi.isEmpty() ? "removed the UPI ID" : "changed the UPI ID to " + upi);
+      }
     }
     if (b.containsKey("menuLanguages")) {
       String wanted = MenuLanguages.checkList(b.get("menuLanguages"));
@@ -627,6 +656,7 @@ public class AdminController {
         jdbc.sql("UPDATE tenants SET custom_domain = NULL WHERE id = ?").param(t.id()).update();
       } else {
         if (!whiteLabel) throw new ApiException(402, "Your own web address is an add-on (Your own brand and web address). Add it under Billing.", "FEATURE_LOCKED");
+        if (tenants.reservedHost(d)) throw ApiException.conflict("That web address belongs to CourtHub. Use an address you own.", "DOMAIN_RESERVED");
         if (!DOMAIN.matcher(d).matches()) throw ApiException.bad("Enter a web address like order.yourbrand.com");
         if (!jdbc.sql("SELECT 1 FROM tenants WHERE custom_domain = ? AND id <> ?").params(d, t.id()).query().listOfRows().isEmpty()) {
           throw ApiException.conflict("That web address is already used by another business", "DOMAIN_TAKEN");
@@ -636,5 +666,27 @@ public class AdminController {
     }
     orders.menuChanged(t.id());
     return obj("tenant", tenants.tenantOut(tenants.byId(t.id()).orElseThrow()), "whiteLabel", whiteLabel);
+  }
+
+  /** {image: "data:image/jpeg;base64,…"}: the cover photo across the top of the ordering page. */
+  @org.springframework.web.bind.annotation.PutMapping("/branding/cover")
+  public Map<String, Object> setCover(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
+    TenantRow t = owner(req);
+    ItemImages.Image img = ItemImages.decode(Check.body(body).get("image"));
+    jdbc.sql("""
+        INSERT INTO tenant_covers (tenant_id, image, image_type, version) VALUES (?, ?, ?, ?)
+        ON CONFLICT (tenant_id) DO UPDATE SET image = EXCLUDED.image, image_type = EXCLUDED.image_type,
+          version = GREATEST(EXCLUDED.version, tenant_covers.version + 1), updated_at = now()""")
+        .params(t.id(), img.bytes(), img.type(), System.currentTimeMillis()).update();
+    orders.menuChanged(t.id());
+    return obj("coverUrl", tenants.coverUrl(t));
+  }
+
+  @DeleteMapping("/branding/cover")
+  public Map<String, Object> removeCover(HttpServletRequest req) {
+    TenantRow t = owner(req);
+    jdbc.sql("DELETE FROM tenant_covers WHERE tenant_id = ?").param(t.id()).update();
+    orders.menuChanged(t.id());
+    return obj("ok", true);
   }
 }

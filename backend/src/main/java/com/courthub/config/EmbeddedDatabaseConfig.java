@@ -1,9 +1,9 @@
 package com.courthub.config;
 
+import com.zaxxer.hikari.HikariDataSource;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.File;
 import java.io.IOException;
-import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -35,7 +35,11 @@ public class EmbeddedDatabaseConfig {
   }
 
   @Bean
-  public DataSource dataSource(EmbeddedPostgres pg) {
-    return pg.getPostgresDatabase();
+  public HikariDataSource dataSource(EmbeddedPostgres pg) {
+    // Pooled, as in production: a new connection for every query makes each page take seconds on Windows.
+    HikariDataSource pool = new HikariDataSource();
+    pool.setDataSource(pg.getPostgresDatabase());
+    pool.setMaximumPoolSize(10);
+    return pool;
   }
 }

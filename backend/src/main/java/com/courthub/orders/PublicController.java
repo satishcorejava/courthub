@@ -142,6 +142,19 @@ public class PublicController {
         .body(img.image());
   }
 
+  /** A business's cover photo; the link carries a version, so it is cached like item photos. */
+  @GetMapping("/courts/{slug}/cover")
+  public org.springframework.http.ResponseEntity<byte[]> cover(@PathVariable String slug) {
+    ImageRow img = jdbc.sql("SELECT c.image, c.image_type FROM tenant_covers c JOIN tenants t ON t.id = c.tenant_id WHERE t.slug = ?")
+        .param(slug).query(ImageRow.class).optional().orElse(null);
+    if (img == null) return org.springframework.http.ResponseEntity.notFound().build();
+    return org.springframework.http.ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(img.imageType()))
+        .header("Cache-Control", "public, max-age=31536000, immutable")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(img.image());
+  }
+
   /** An item's photo. The link carries a version number, so it can be cached for a year. */
   @GetMapping("/items/{id}/image")
   public org.springframework.http.ResponseEntity<byte[]> itemImage(@PathVariable String id) {

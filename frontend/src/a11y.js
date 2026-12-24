@@ -1,3 +1,4 @@
+import { ask } from './ui.jsx';
 /**
  * Every pop-up in the app (an element with class "modal" holding a card) behaves as an accessible dialog, without each
  * component repeating it:
@@ -61,6 +62,36 @@ export function installDialogA11y() {
     }
   };
   new MutationObserver(sweep).observe(document.body, { childList: true, subtree: true });
+
+  // Work typed into a pop-up is not thrown away by a stray tap outside it or Escape: ask first. A pop-up is "edited" once
+  // something in its form changed, or when it says so itself (data-unsaved="true").
+  const edited = m => !m.matches('.ask, .kept') && (m.__edited?.isConnected || m.dataset.unsaved === 'true');
+  const onEdit = e => { const form = e.target.closest?.('form'), m = form?.closest('.modal'); if (m && e.isTrusted) m.__edited = form; };
+  document.addEventListener('input', onEdit, true);
+  document.addEventListener('change', onEdit, true);
+  document.addEventListener('submit', e => { const m = e.target.closest('.modal'); if (m) m.__edited = null; }, true); // sent: no longer a draft
+  const mayClose = async m => {
+    if (!await ask('Discard what you entered? It has not been saved.', 'Discard', { cancel: 'Keep editing' })) return;
+    m.__edited = null;
+    m.dataset.unsaved = 'false';
+    m.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    setTimeout(() => closeButton(m)?.click(), 30);
+  };
+  const closeButton = m => (m.isConnected ? [...m.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Close'
+    || /^(Close|Cancel|Back)$/.test(b.textContent.trim())) : null);
+  window.addEventListener('click', e => {
+    if (!(e.target instanceof Element) || !e.target.matches('.modal') || !edited(e.target)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    mayClose(e.target);
+  }, true);
+  window.addEventListener('keydown', e => {
+    const top = stack[stack.length - 1];
+    if (e.key !== 'Escape' || !top?.modal.isConnected || !edited(top.modal)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    mayClose(top.modal);
+  }, true);
 
   window.addEventListener('keydown', ev => {
     const top = stack[stack.length - 1];

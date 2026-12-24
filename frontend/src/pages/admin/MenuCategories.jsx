@@ -6,6 +6,7 @@ import { CATEGORY_CHANNELS, hoursText, moved } from '../../menuGroups.js';
 import CategoryRules from './CategoryRules.jsx';
 import CategoryTemplates from './CategoryTemplates.jsx';
 import { Upsell } from '../../features.jsx';
+import { ask, Wait } from '../../ui.jsx';
 
 /**
  * The owner arranges the menu: categories (Starters, Mains…), their order, which items are in each and in what order.
@@ -16,7 +17,7 @@ export default function MenuCategories() {
   const { me, toast } = useApp();
   const T = terms(me.tenant.businessType);
   const cur = me.tenant.currency;
-  const [d, , , setD] = useData('/admin/categories');
+  const [d, reload, error, setD] = useData('/admin/categories');
   const [stallsD] = useData('/admin/stalls');
   const act = useAction();
   const [openId, setOpenId] = useState(null);
@@ -37,7 +38,7 @@ export default function MenuCategories() {
   }, [d]);
   const inOpen = (d?.items || []).filter(i => open && i.categoryId === open.id).sort((a, b) => a.sort - b.sort);
 
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
 
   // Every change returns the whole arrangement, so the screen always shows what is saved.
   const send = act(async (path, method, body, msg) => {
@@ -66,7 +67,7 @@ export default function MenuCategories() {
     if (r) { setNewCat({ name: '', emoji: '', stallId: newCat.stallId }); setOpenId(r.id); }
   };
   const remove = async c => {
-    if (!window.confirm(`Delete the category “${c.name}”?`)) return;
+    if (!await ask(`Delete the category “${c.name}”?`, 'Delete')) return;
     if (await send(`/admin/categories/${c.id}`, 'DELETE', undefined, `“${c.name}” deleted`)) setOpenId(null);
   };
   const moveTo = async catId => {
@@ -102,7 +103,7 @@ export default function MenuCategories() {
                 <span className="mc-emoji" aria-hidden="true">{c.emoji || '🍽️'}</span>
                 <span className="mc-name">{c.name}{d.perStall && <small>{stallName(c.stallId)}</small>}
                   {(c.hours || (c.channels && c.channels.length < CATEGORY_CHANNELS.length)) && (
-                    <small className="mc-rules">{[c.hours && `🕒 ${hoursText(c.hours)}`,
+                    <small className="mc-rules">{[c.hours && `Served ${hoursText(c.hours)}`,
                       c.channels?.length < CATEGORY_CHANNELS.length && CATEGORY_CHANNELS.filter(x => c.channels.includes(x[0])).map(x => x[1].split(' (')[0]).join(', ') + ' only']
                       .filter(Boolean).join(' · ')}</small>
                   )}</span>
@@ -117,7 +118,7 @@ export default function MenuCategories() {
           ))}
         </ol>
         <form className="mc-add" onSubmit={create}>
-          <input aria-label="Icon (emoji)" placeholder="🥗" maxLength={4} value={newCat.emoji} onChange={e => setNewCat({ ...newCat, emoji: e.target.value })} className="mc-emoji-in" />
+          <input aria-label="Icon (an emoji)" placeholder="Icon" maxLength={4} value={newCat.emoji} onChange={e => setNewCat({ ...newCat, emoji: e.target.value })} className="mc-emoji-in" />
           <input aria-label="New category name" placeholder="New category, e.g. Starters" required maxLength={40} value={newCat.name}
             onChange={e => setNewCat({ ...newCat, name: e.target.value })} />
           {d.perStall && (
@@ -127,7 +128,7 @@ export default function MenuCategories() {
           )}
           <button className="primary">Add</button>
         </form>
-        {d.smart && <button className="ghost sm mc-tpl" onClick={() => setTemplates(true)}>✨ From a template: tiffins, beverages, desserts…</button>}
+        {d.smart && <button className="ghost sm mc-tpl" onClick={() => setTemplates(true)}>From a template: tiffins, beverages, desserts…</button>}
       </section>
 
       {open && (

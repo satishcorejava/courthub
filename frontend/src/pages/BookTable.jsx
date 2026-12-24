@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { usePageBrand } from '../app-context.jsx';
 import { errorText, translator } from '../i18n.js';
 import { api, MENU_LANGS, store } from '../lib.js';
+import { LangSelect, StoreHero, StoreProblem } from '../components/StoreParts.jsx';
+import { ask, FormError, Wait } from '../ui.jsx';
 
 /** "19:30" → "7:30 pm" in the guest's language. */
 export const clock = (hhmm, lang = 'en') => {
@@ -26,27 +28,14 @@ function useLang(biz) {
     || (navigator.languages || []).map(l => l.slice(0, 2).toLowerCase()).find(l => MENU_LANGS[l]) || 'en');
   const offered = ['en', ...(biz?.menuLanguages || [])];
   const lang = offered.includes(pick) ? pick : 'en';
-  const switcher = offered.length > 1 && (
-    <div className="lang-switch" role="group" aria-label="Language">
-      {offered.map(l => (
-        <button key={l} lang={l} className={`tab sm ${lang === l ? 'on' : ''}`} aria-pressed={lang === l}
-          onClick={() => { setPick(l); store.set('ch.lang', l); }}>{MENU_LANGS[l].native}</button>
-      ))}
-    </div>
-  );
-  return [lang, translator(lang), switcher];
+  const t = translator(lang);
+  const switcher = offered.length > 1 && <LangSelect langs={offered} lang={lang} onChange={l => { setPick(l); store.set('ch.lang', l); }} label={t('language')} />;
+  return [lang, t, switcher];
 }
 
-function Head({ biz, t, switcher, sub }) {
-  return (
-    <div className="bk-head">
-      <div className="court-head">{biz.logo && <img src={biz.logo} alt="" />}
-        <div><h2 style={{ margin: 0 }}>{biz.name}</h2><p className="tagline">{sub || t('bTitle')}</p></div>
-      </div>
-      {switcher}
-    </div>
-  );
-}
+const Head = ({ biz, t, switcher, sub }) => (
+  <StoreHero name={biz.name} logo={biz.logo} coverUrl={biz.coverUrl} location={biz.location} tagline={<b>{sub || t('bTitle')}</b>}>{switcher}</StoreHero>
+);
 
 /** The public booking page: party size, date, a free time, name and mobile. */
 export default function BookTable() {
@@ -65,26 +54,32 @@ export default function BookTable() {
   usePageBrand(biz && { slug: biz.slug, name: biz.name, logo: biz.logo, color: biz.color, whiteLabel: biz.whiteLabel });
   const [lang, t, switcher] = useLang(biz);
 
-  useEffect(() => {
-    api(`/public/book/${encodeURIComponent(slug)}`).then(d => { setInfo(d); setDate(d.today); }).catch(setError);
+  const load = useCallback(() => {
+    setError(null);
+    api(`/public/book/${encodeURIComponent(slug)}`).then(d => { setInfo(d); setDate(d.today); }, setError);
   }, [slug]);
-  useEffect(() => {
-    if (!info?.open || !date) return;
+  useEffect(() => { load(); }, [load]);
+  // Free times for the chosen day and party; an answer for a choice made earlier is ignored.
+  const asked = useRef(0);
+  const loadSlots = useCallback(() => {
+    const n = ++asked.current;
     setSlots(null);
     setTime(null);
     api(`/public/book/${encodeURIComponent(slug)}/slots?date=${date}&party=${party}`)
-      .then(r => setSlots(r.slots)).catch(e => { setSlots([]); setMsg(errorText(t, e)); });
-  }, [info, slug, date, party]); // eslint-disable-line react-hooks/exhaustive-deps
+      .then(r => n === asked.current && setSlots(r.slots), e => n === asked.current && setSlots(e));
+  }, [slug, date, party]);
+  useEffect(() => { if (info?.open && date) { setMsg(''); loadSlots(); } }, [info, date, loadSlots]);
 
   const days = useMemo(() => (info ? Array.from({ length: Math.min(14, info.daysAhead + 1) }, (_, i) => addDays(info.today, i)) : []), [info]);
 
-  if (error) return <div className="card empty">{errorText(t, error)}</div>;
-  if (!info) return <div className="empty">Loading…</div>;
+  if (error) return <StoreProblem message={errorText(t, error)} retry={load} t={t} />;
+  if (!info) return <Wait />;
   const channels = info.notifyChannels || [];
   const channel = form.notifyChannel ?? (channels.includes('whatsapp') ? 'whatsapp' : channels[0] || 'none');
   const dayName = d => (d === info.today ? t('bToday') : d === addDays(info.today, 1) ? t('bTomorrow')
     : new Date(`${d}T12:00:00Z`).toLocaleDateString(lang === 'en' ? 'en-IN' : lang, { weekday: 'short', timeZone: 'UTC' }));
-  const free = (slots || []).filter(s => s.available);
+  const slotError = slots instanceof Error ? slots : null;
+  const free = (slotError ? [] : slots || []).filter(s => s.available);
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const submit = async e => {
@@ -97,15 +92,12 @@ export default function BookTable() {
       nav(`/r/${r.token}`);
     } catch (err) {
       setMsg(errorText(t, err));
-      if (err.code === 'SLOT_TAKEN') {
-        setTime(null);
-        api(`/public/book/${encodeURIComponent(slug)}/slots?date=${date}&party=${party}`).then(r => setSlots(r.slots)).catch(() => {});
-      }
+      if (err.code === 'SLOT_TAKEN') loadSlots();
     } finally { setBusy(false); }
   };
 
   return (
-    <div className="book" lang={lang}>
+    <div className="book store" lang={lang}>
       <Head biz={biz} t={t} switcher={switcher} />
       {!info.open ? <div className="card empty">{t('err_BOOKING_OFF')}</div> : (
         <form className="card bk-form" onSubmit={submit}>
@@ -137,7 +129,7 @@ export default function BookTable() {
 
           <fieldset>
             <legend>{t('bTime')}</legend>
-            {slots === null ? <p className="muted">…</p> : free.length === 0 ? <p className="muted">{t('bNoTimes')}</p> : (
+            {slots === null ? <Wait label="…" /> : slotError ? <p role="alert">{errorText(t, slotError)} <button type="button" className="link-btn" onClick={loadSlots}>{t('retry')}</button></p> : free.length === 0 ? <p className="muted">{t('bNoTimes')}</p> : (
               <div className="bk-times">
                 {slots.map(s => (
                   <button type="button" key={s.time} disabled={!s.available} className={`bk-time ${time === s.time ? 'on' : ''}`}
@@ -166,9 +158,9 @@ export default function BookTable() {
             </fieldset>
           )}
 
-          {msg && <div className="banner warn" role="alert"><span>{msg}</span></div>}
-          <button className="primary big" disabled={!time || busy}>
-            {t('bSubmit')}{time && ` · ${dayName(date)} ${clock(time, lang)} · ${t('bPartyOf', { n: party })}`}</button>
+          <FormError>{msg}</FormError>
+          <button className="primary lg" disabled={!time || busy}>
+            {busy && '… '}{t('bSubmit')}{time && ` · ${dayName(date)} ${clock(time, lang)} · ${t('bPartyOf', { n: party })}`}</button>
           {info.confirm && <p className="muted small center">{t('bRequestNote')}</p>}
         </form>
       )}
@@ -186,13 +178,14 @@ export function MyBooking() {
   usePageBrand(biz && { slug: biz.slug, name: biz.name, logo: biz.logo, color: biz.color, whiteLabel: biz.whiteLabel });
   const [lang, t, switcher] = useLang(biz);
 
-  useEffect(() => { api(`/public/reservations/${encodeURIComponent(token)}`).then(setD).catch(setError); }, [token]);
+  const load = useCallback(() => { setError(null); api(`/public/reservations/${encodeURIComponent(token)}`).then(setD, setError); }, [token]);
+  useEffect(() => { load(); }, [load]);
 
-  if (error && !d) return <div className="card empty">{errorText(t, error)}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (error && !d) return <StoreProblem message={errorText(t, error)} retry={load} t={t} />;
+  if (!d) return <Wait />;
   const b = d.booking;
   const cancel = async () => {
-    if (!window.confirm(t('bCancelSure'))) return;
+    if (!await ask(t('bCancelSure'), t('bCancel'), { cancel: t('bKeep') })) return;
     setBusy(true);
     try {
       const r = await api(`/public/reservations/${encodeURIComponent(token)}/cancel`, { method: 'POST', body: {} });
@@ -201,14 +194,14 @@ export function MyBooking() {
   };
 
   return (
-    <div className="book" lang={lang}>
+    <div className="book store" lang={lang}>
       <Head biz={biz} t={t} switcher={switcher} sub={t('bNumber', { n: b.number })} />
       <div className={`card bk-ticket st-${b.status}`}>
         <span className={`pill ${b.status === 'booked' ? 'ok' : b.status === 'requested' ? 'warn' : ''}`}>{t(`bst_${b.status}`)}</span>
-        <h3>{whenText(b.startsAt, b.timeZone, lang)}</h3>
+        <h2>{whenText(b.startsAt, b.timeZone, lang)}</h2>
         <p>{t('bPartyOf', { n: b.party })} · {b.guestName}</p>
         {b.status === 'requested' && <p className="muted">{t('bRequestNote')}</p>}
-        {error && <div className="banner warn" role="alert"><span>{errorText(t, error)}</span></div>}
+        <FormError>{error && errorText(t, error)}</FormError>
         {b.canCancel && <button className="danger" onClick={cancel} disabled={busy}>{t('bCancel')}</button>}
         {b.canCancel && <p className="muted small">{t('bKeepLink')}</p>}
       </div>

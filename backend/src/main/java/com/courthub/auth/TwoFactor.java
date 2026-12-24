@@ -47,7 +47,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Two-factor sign-in for platform owners. Methods: passkeys (WebAuthn, checked with webauthn4j), an authenticator
+ * Two-factor sign-in: required for platform owners, optional for business owners and managers. Methods: passkeys (WebAuthn, checked with webauthn4j), an authenticator
  * app (TOTP, secret stored encrypted, each code usable once) and ten one-time recovery codes (stored hashed). Adding
  * the first method turns two-factor on: recovery codes are made, other sessions end, and the owner is emailed.
  * Every change to a method is emailed to the owner.
@@ -115,7 +115,7 @@ public class TwoFactor {
   }
 
   private void tell(UserRow u, String what) {
-    mailer.send("two_factor_changed", u.email(), obj("name", u.name(), "what", what, "at", OffsetDateTime.now()), null, null);
+    mailer.send("two_factor_changed", u.email(), obj("name", u.name(), "what", what, "at", OffsetDateTime.now()), u.tenantId(), null);
   }
 
   // ---------- Authenticator app ----------
@@ -145,9 +145,11 @@ public class TwoFactor {
   public void totpRemove(UserRow u) {
     State s = state(u.id());
     if (s.totpSecret() == null) return;
-    if (passkeyCount(u.id()) == 0) throw ApiException.conflict("Add a passkey first: platform owners need at least one way to confirm sign-in.", "LAST_METHOD");
+    boolean last = passkeyCount(u.id()) == 0;
+    if (last && "platform_admin".equals(u.role())) throw ApiException.conflict("Add a passkey first: platform owners need at least one way to confirm sign-in.", "LAST_METHOD");
     jdbc.sql("UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = ?").param(u.id()).update();
     tell(u, "Your authenticator app was removed from two-factor sign-in");
+    if (last) turnOff(u);
   }
 
   // ---------- Passkeys ----------
@@ -247,11 +249,20 @@ public class TwoFactor {
   public void passkeyRemove(UserRow u, UUID id) {
     String name = jdbc.sql("SELECT name FROM user_passkeys WHERE id = ? AND user_id = ?").params(id, u.id()).query(String.class).optional()
         .orElseThrow(() -> ApiException.notFound("Passkey"));
-    if (passkeyCount(u.id()) <= 1 && state(u.id()).totpSecret() == null) {
+    boolean last = passkeyCount(u.id()) <= 1 && state(u.id()).totpSecret() == null;
+    if (last && "platform_admin".equals(u.role())) {
       throw ApiException.conflict("Add another passkey or an authenticator app first: platform owners need at least one way to confirm sign-in.", "LAST_METHOD");
     }
     jdbc.sql("DELETE FROM user_passkeys WHERE id = ?").param(id).update();
     tell(u, "The passkey \"" + name + "\" was removed from two-factor sign-in");
+    if (last) turnOff(u);
+  }
+
+  /** A business owner removed their last method: back to a password only. */
+  private void turnOff(UserRow u) {
+    jdbc.sql("DELETE FROM recovery_codes WHERE user_id = ?").param(u.id()).update();
+    jdbc.sql("UPDATE users SET mfa_enabled_at = NULL WHERE id = ?").param(u.id()).update();
+    tell(u, "Two-factor sign-in was turned off for your account");
   }
 
   // ---------- Recovery codes ----------

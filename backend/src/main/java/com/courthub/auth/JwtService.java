@@ -23,7 +23,8 @@ import org.springframework.stereotype.Service;
 /**
  * Session tokens. The Express gateway keeps the token in an HttpOnly cookie and sends it back as a Bearer token.
  * "v" is the user's token version: changing or resetting a password bumps it, which ends every other session.
- * "mfa" is when two-factor was last confirmed in this session (epoch seconds), for platform owners. Platform owner
+ * "mfa" is when the person last confirmed it was them in this session (epoch seconds): with two-factor, or with their
+ * password if they have not set two-factor up. Platform owner
  * sessions last at most {@link #PLATFORM_HOURS} hours (and end after 30 idle minutes; see AuthFilter).
  */
 @Service
@@ -34,7 +35,8 @@ public class JwtService {
 
   public static final int PLATFORM_HOURS = 8;
 
-  public record Claims(UUID userId, int version, Long mfaAt) {}
+  /** sessionId stays the same when a session's token is renewed, so signing out ends all of them. */
+  public record Claims(UUID userId, int version, Long confirmedAt, String sessionId) {}
 
   public JwtService(AppProperties props) {
     byte[] secret = props.jwtSecret().getBytes(StandardCharsets.UTF_8);
@@ -45,20 +47,21 @@ public class JwtService {
     this.sessionHours = props.sessionHours();
   }
 
-  public String issue(UserRow user) {
-    return issue(user, null);
+  public String issue(UserRow user, Long confirmedAt) {
+    return issue(user, confirmedAt, null);
   }
 
-  /** A session; {@code mfaAt} is when two-factor was confirmed (null if it was not). */
-  public String issue(UserRow user, Long mfaAt) {
+  /** A session; {@code confirmedAt} is when they last confirmed it was them; {@code sessionId} is given when renewing one. */
+  public String issue(UserRow user, Long confirmedAt, String sessionId) {
     Instant now = Instant.now();
     JwtClaimsSet.Builder b = JwtClaimsSet.builder()
         .issuer("courthub")
+        .id(sessionId == null || sessionId.isEmpty() ? UUID.randomUUID().toString() : sessionId)
         .subject(user.id().toString())
         .claim("v", user.tokenVersion() == null ? 0 : user.tokenVersion())
         .issuedAt(now)
         .expiresAt(now.plus(hours(user), ChronoUnit.HOURS));
-    if (mfaAt != null) b.claim("mfa", mfaAt);
+    if (confirmedAt != null) b.claim("mfa", confirmedAt);
     JwtClaimsSet claims = b.build();
     return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
   }
@@ -69,7 +72,8 @@ public class JwtService {
       Jwt jwt = decoder.decode(token);
       Object v = jwt.getClaim("v");
       Object mfa = jwt.getClaim("mfa");
-      return new Claims(UUID.fromString(jwt.getSubject()), v instanceof Number n ? n.intValue() : 0, mfa instanceof Number m ? m.longValue() : null);
+      return new Claims(UUID.fromString(jwt.getSubject()), v instanceof Number n ? n.intValue() : 0, mfa instanceof Number m ? m.longValue() : null,
+          jwt.getId() == null ? "" : jwt.getId());
     } catch (JwtException | IllegalArgumentException e) {
       return null;
     }

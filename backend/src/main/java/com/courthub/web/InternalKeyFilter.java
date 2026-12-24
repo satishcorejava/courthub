@@ -10,7 +10,7 @@ import java.security.MessageDigest;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Only the Express gateway may call the backend: every /api request must carry the shared X-Internal-Key.
+ * Only the Express gateway may call the backend: every request must carry the shared X-Internal-Key.
  * This stops anyone who reaches the backend port directly from skipping the gateway's sessions, rate limits
  * and security headers.
  */
@@ -23,16 +23,19 @@ public class InternalKeyFilter extends OncePerRequestFilter {
 
   @Override
   protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
-    if (req.getRequestURI().startsWith("/api/")) {
-      String given = req.getHeader("X-Internal-Key");
-      if (given == null || !MessageDigest.isEqual(key, given.getBytes(StandardCharsets.UTF_8))) {
-        res.setStatus(403);
-        res.setContentType("application/json");
-        res.getWriter().write("{\"error\":\"Forbidden\",\"code\":\"INTERNAL_ONLY\"}");
-        return;
-      }
+    // Every request, whatever its path: a check on the path could be passed by writing the same path another way.
+    String given = req.getHeader("X-Internal-Key");
+    if (given == null || !MessageDigest.isEqual(key, given.getBytes(StandardCharsets.UTF_8))) {
+      refuse(res, 403, "{\"error\":\"Forbidden\",\"code\":\"INTERNAL_ONLY\"}");
+      return;
     }
     chain.doFilter(req, res);
+  }
+
+  static void refuse(HttpServletResponse res, int status, String json) throws IOException {
+    res.setStatus(status);
+    res.setContentType("application/json");
+    res.getWriter().write(json);
   }
 
   @Override

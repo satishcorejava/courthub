@@ -36,8 +36,10 @@ public class Limits {
   private static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
   private final JdbcClient jdbc;
   private final Mailer mailer;
+  private final PlatformLog log;
 
-  public Limits(JdbcClient jdbc, Mailer mailer) {
+  public Limits(JdbcClient jdbc, Mailer mailer, PlatformLog log) {
+    this.log = log;
     this.jdbc = jdbc;
     this.mailer = mailer;
   }
@@ -157,9 +159,8 @@ public class Limits {
           ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, note = EXCLUDED.note, set_by = EXCLUDED.set_by, set_at = now()""")
           .params(t.id(), key, value, note, by).update();
     }
-    String summary = t.name() + ": " + k.label().toLowerCase() + " " + (reset ? "back to the plan's limit" : value == null ? "set to no limit" : "set to " + value)
+    String summary = k.label().toLowerCase() + " " + (reset ? "back to the plan's limit" : value == null ? "set to no limit" : "set to " + value)
         + (note.isBlank() ? "" : " (" + note + ")");
-    jdbc.sql("INSERT INTO catalog_changes (id, kind, ref, summary, changed_by) VALUES (?, 'limit', ?, ?, ?)")
-        .params(UUID.randomUUID(), t.slug(), summary, by).update();
+    log.add("limit", t, summary, by);
   }
 }

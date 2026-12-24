@@ -353,6 +353,30 @@ public class Features {
     return out;
   }
 
+  /** Where a business's entitlement to a feature comes from, and until when (null: no end, or it is part of the plan). */
+  public record Entitlement(String source, OffsetDateTime until) {}
+
+  /** Every business's live entitlements: tenant → feature → entitlement. Features that are off are left out. */
+  public Map<UUID, Map<String, Entitlement>> entitlements() {
+    Map<UUID, Map<String, Entitlement>> out = new HashMap<>();
+    jdbc.sql("""
+        SELECT g.tenant_id, g.feature, g.kind, (SELECT CASE WHEN bool_or(x.ends_at IS NULL) THEN NULL ELSE MAX(x.ends_at) END
+            FROM feature_grants x WHERE x.tenant_id = g.tenant_id AND x.feature = g.feature AND x.ended_at IS NULL
+              AND (x.ends_at IS NULL OR COALESCE(x.grace_ends_at, x.ends_at) > now())) AS until
+        FROM feature_grants g WHERE""" + " " + LIVE).query((rs, i) -> {
+          var mine = out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new HashMap<>());
+          Entitlement was = mine.get(rs.getString(2));
+          if (was == null || rank(rs.getString(3)) < rank(was.source())) {
+            mine.put(rs.getString(2), new Entitlement(rs.getString(3), rs.getObject(4, OffsetDateTime.class)));
+          }
+          return null;
+        }).list();
+    // The plan wins: a grant for something the plan includes changes nothing.
+    jdbc.sql("SELECT t.id, pf.feature FROM tenants t JOIN plan_features pf ON pf.plan_id = t.plan_id")
+        .query((rs, i) -> out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new HashMap<>()).put(rs.getString(2), new Entitlement("plan", null))).list();
+    return out;
+  }
+
   /** The plan × feature table. */
   public Map<String, List<String>> matrix() {
     Map<String, List<String>> m = new LinkedHashMap<>();

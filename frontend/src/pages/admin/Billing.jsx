@@ -4,6 +4,8 @@ import { useAction, useData } from '../../hooks.js';
 import { api, money, razorpayCheckout } from '../../lib.js';
 import { AddOns, useOnAddOnPaid } from '../../features.jsx';
 import { Meter } from '../PlatformFeatures.jsx';
+import TableWrap from '../../components/TableWrap.jsx';
+import { ask, Wait } from '../../ui.jsx';
 
 const LIMIT_TEXT = [['maxStalls', 'stalls or stations'], ['maxStaff', 'staff accounts'], ['maxTables', 'tables'], ['maxItems', 'menu items'],
   ['maxMessages', 'SMS / WhatsApp a month']];
@@ -17,7 +19,7 @@ const STATUS = {
   trialing: ['Free trial', 'info'], authenticated: ['Subscribed', 'ok'], active: ['Active', 'ok'], past_due: ['Payment failed', 'warn'],
   halted: ['Payments stopped', 'bad'], cancelled: ['Cancelled', ''], manual: ['Billed by invoice', ''],
 };
-const day = iso => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const day = iso => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
 /** Plan and subscription: UPI AutoPay or card mandate through Razorpay, plan changes, cancel, payment history. */
 export default function Billing() {
@@ -47,20 +49,19 @@ export default function Billing() {
     }
   });
   const changePlan = act(async plan => {
-    if (!window.confirm(`Switch to ${plan.name} at ${money(plan.priceCents, plan.currency)} a month?`)) return;
+    if (!await ask(`Switch to ${plan.name} at ${money(plan.priceCents, plan.currency)} a month?`, 'Switch plan', { danger: false })) return;
     await api('/admin/billing/change-plan', { method: 'POST', body: { planId: plan.id } });
     toast(`Now on ${plan.name}`);
     await Promise.all([reload(), refreshMe()]);
   });
   const cancel = act(async () => {
-    if (!window.confirm('Cancel the subscription? You will not be charged again.')) return;
+    if (!await ask('Cancel the subscription? You will not be charged again.', 'Cancel subscription', { cancel: 'Keep it' })) return;
     await api('/admin/billing/cancel', { method: 'POST' });
     toast('Subscription cancelled');
     await Promise.all([reload(), refreshMe()]);
   });
 
-  if (error) return <div className="card empty">{error.message}</div>;
-  if (!d) return <div className="empty">Loading…</div>;
+  if (!d) return <Wait error={error} retry={reload} />;
   const s = d.state;
   const [label, pill] = STATUS[s.status] || [s.status, ''];
   const current = d.plans.find(p => p.id === d.planId);
@@ -119,16 +120,16 @@ export default function Billing() {
 
       <div className="card">
         <h3>Payment history</h3>
-        <div className="tablewrap"><table>
+        <TableWrap><table>
           <thead><tr><th>Date</th><th>For</th><th className="num">Amount</th><th>Payment ID</th></tr></thead>
           <tbody>
             {d.invoices.length === 0 && <tr><td colSpan={4} className="muted">No payments yet</td></tr>}
             {d.invoices.map(i => (
-              <tr key={i.paymentId}><td>{day(i.paidAt)}</td><td>{i.feature ? `${i.featureName} add-on · ${i.months} month${i.months > 1 ? 's' : ''}` : d.plans.find(p => p.id === i.planId)?.name || i.planId}</td>
+              <tr key={i.paymentId}><td>{day(i.paidAt)}</td><td>{i.feature ? `${i.featureName} add-on · ${i.months} month${i.months > 1 ? 's' : ''}` : i.planName || i.planId}</td>
                 <td className="num">{money(i.amountCents, i.currency)}</td><td><code>{i.paymentId}</code></td></tr>
             ))}
           </tbody>
-        </table></div>
+        </table></TableWrap>
       </div>
 
       {mock && (

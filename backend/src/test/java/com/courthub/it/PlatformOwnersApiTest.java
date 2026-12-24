@@ -95,8 +95,8 @@ class PlatformOwnersApiTest extends ApiTestBase {
       assertEquals(401, anon().post("/auth/login", Map.of("email", email, "password", "wrong-guess-" + i)).status());
     }
     Res locked = anon().post("/auth/login", Map.of("email", email, "password", GOOD));
-    assertEquals(429, locked.status(), locked.body().toString());
-    assertEquals("ACCOUNT_LOCKED", locked.code());
+    assertEquals(401, locked.status(), "the right password is refused too");
+    assertEquals("BAD_CREDENTIALS", locked.code(), "and nothing says the account exists");
     assertNotNull(eventually(() -> jdbc.sql("SELECT 1 FROM emails WHERE to_email = ? AND template = 'account_locked'").param(email)
         .query(Integer.class).optional().orElse(null)));
     // Reset gets them in now; the platform owner's link lasts 30 minutes.
@@ -107,7 +107,7 @@ class PlatformOwnersApiTest extends ApiTestBase {
     assertEquals(400, anon().post("/auth/reset", Map.of("token", token, "password", "short-pass1")).status(), "12+ characters");
     assertEquals(200, anon().post("/auth/reset", Map.of("token", token, "password", "copper kettle morning")).status());
     login(email, "copper kettle morning");
-    // Business accounts are not locked per account (the gateway's per-address limit covers them).
+    // Business accounts get ten tries (see SecurityHardeningApiTest).
     for (int i = 0; i < 6; i++) anon().post("/auth/login", Map.of("email", "owner@sindus.test", "password", "wrong-guess-" + i));
     login("owner@sindus.test", "demo1234");
   }

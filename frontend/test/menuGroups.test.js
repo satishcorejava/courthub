@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { categoryName, groupByCategory, moved } from '../src/menuGroups.js';
+import { categoryName, groupByCategory, matchesMenu, moved } from '../src/menuGroups.js';
 
 const cats = [{ id: 'a', name: 'Starters', translations: { hi: { name: 'स्टार्टर' } } }, { id: 'b', name: 'Mains' }, { id: 'c', name: 'Empty' }];
 const items = [{ id: 1, categoryId: 'a' }, { id: 2, categoryId: 'b' }, { id: 3, categoryId: 'a' }, { id: 4, categoryId: 'zzz' }];
@@ -51,4 +51,13 @@ test('the automatic Popular section lists its items first; they stay in their ow
   assert.deepEqual(g[0].items.map(i => i.id), [3, 2], 'in its own order; unknown ids skipped');
   assert.deepEqual(g[1].items.map(i => i.id), [1, 3]);
   assert.equal(categoryName({ auto: true, name: 'Popular' }, 'hi', k => `t:${k}`), 't:popular');
+});
+
+test('menu search: every word must match the dish, its translation or its stall', () => {
+  const dish = { name: 'Paneer Butter Masala', description: 'Rich gravy', translations: { te: { name: 'పనీర్ బటర్ మసాలా' } } };
+  assert.ok(matchesMenu(dish, '', 'en'));
+  assert.ok(matchesMenu(dish, '  butter PANEER ', 'en'));
+  assert.ok(matchesMenu(dish, 'పనీర్', 'te'));
+  assert.ok(matchesMenu(dish, 'spice paneer', 'en', 'Spice Route'));
+  assert.ok(!matchesMenu(dish, 'paneer pizza', 'en'));
 });

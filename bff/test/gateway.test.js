@@ -128,6 +128,11 @@ describe('session cookie', () => {
     assert.equal(cookieOf(res), undefined);
   });
 
+  test('sign-out also ends the session on the backend', async () => {
+    await call('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: 'ch_session=session-token-123' }, body: '{}' });
+    assert.equal(lastSeen('/api/auth/logout').headers.authorization, 'Bearer session-token-123');
+  });
+
   test('sign-out clears the cookie', async () => {
     const res = await call('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(res.status, 200);
@@ -171,6 +176,53 @@ describe('request checks', () => {
   });
 });
 
+describe('limits', () => {
+  /** A request exactly as written: fetch would tidy the address first. */
+  const raw = (p, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const u = new URL(base);
+    const req = http.request({ host: u.hostname, port: u.port, path: p, method, headers, agent: false }, res => {
+      let text = '';
+      res.on('data', d => { text += d; });
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+
+  test('other spellings of an address are refused, so they cannot skip the limits', async () => {
+    const before = seen.length;
+    for (const p of ['/api/auth/%6Cogin', '/api/auth//login', '/api/auth/login;x=1', '/api/x/../auth/login', '/%61pi/auth/login', '//api/auth/login', '/API/auth/login', '/api/auth/\\login']) {
+      const res = await raw(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      assert.ok([400, 404].includes(res.status), `${p} → ${res.status}`);
+    }
+    assert.equal(seen.length, before, 'the backend never saw them');
+  });
+
+  test('ordinary addresses still pass, query included', async () => {
+    const res = await call('/api/public/courts/metro-mall/cover?v=1&q=%20a//b');
+    assert.equal(res.status, 200);
+  });
+
+  test('very large bodies are refused', async () => {
+    const headers = { 'Content-Type': 'application/json' };
+    const before = seen.length;
+    assert.equal((await raw('/api/admin/items', { method: 'POST', headers: { ...headers, 'Content-Length': 2_000_000 } }).catch(() => ({ status: 413 }))).status, 413);
+    assert.equal((await raw('/api/webhooks/billing', { method: 'POST', headers: { ...headers, 'Content-Length': 300_000 } }).catch(() => ({ status: 413 }))).status, 413);
+    assert.equal(seen.length, before);
+  });
+
+  test('ordering is limited per address, reading is not', async () => {
+    let last, placed = 0;
+    for (; placed < 120; placed++) {
+      last = await call('/api/public/courts/metro-mall/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (last.status === 429) break;
+    }
+    assert.equal(last.status, 429);
+    assert.equal(placed, 100, 'room for a busy food court on one Wi-Fi address');
+    assert.equal((await call('/api/public/courts/metro-mall')).status, 200);
+  });
+});
+
 describe('pages and headers', () => {
   test('security headers are set', async () => {
     const res = await call('/');
@@ -178,6 +230,8 @@ describe('pages and headers', () => {
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
     assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.match(res.headers.get('content-security-policy'), /script-src 'self' https:\/\/checkout\.razorpay\.com/);
+    assert.match(res.headers.get('content-security-policy'), /base-uri 'none'/);
+    assert.match(res.headers.get('permissions-policy'), /camera=\(\)/);
     assert.equal(res.headers.get('x-powered-by'), null);
   });
 
@@ -196,6 +250,7 @@ describe('pages and headers', () => {
     const asset = await call('/assets/index-abc123.js');
     assert.equal(asset.status, 200);
     assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal((await call('/assets/index-gone.js')).status, 404, 'a missing build file is not answered with the page');
   });
 
   test('backend down gives a clear 502', async () => {

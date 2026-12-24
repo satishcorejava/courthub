@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams } from 'react-router';
-import { usePageBrand } from '../app-context.jsx';
+import { useApp, usePageBrand } from '../app-context.jsx';
+import { unreachable, useCartCheck, useStale, useWakeLock } from '../hooks.js';
+import Icon from '../components/Icon.jsx';
 import { api, dishEmoji, hueOf, itemText, MENU_LANGS, money, store } from '../lib.js';
 import { billLabels, errorText, optionLabels, translator } from '../i18n.js';
 import { cartKey, hasOptions, OptionPicker, orderLine, resolveLine } from '../options.jsx';
 import { BillRows, cartBill } from '../bill.jsx';
 import { categoryName } from '../menuGroups.js';
+import { ask } from '../ui.jsx';
 
 const IDLE_SECONDS = 60; // no touch for this long → "Are you still there?"
 const WARN_SECONDS = 15; // …then start over
@@ -16,13 +19,16 @@ const MAX_QTY = 20;
 /**
  * Self-order kiosk: a touch screen at the business where customers order for themselves and pay at the counter.
  * Orders are held from the kitchens until the cashier takes the money (they show on the Counter under
- * "Phone orders to pay"). Welcome → menu → review → token number, starting over by itself when left alone.
+ * "Unpaid orders"). Welcome → menu → review → token number, starting over by itself when left alone.
  */
 export default function SelfKiosk({ slug: siteSlug }) {
   const slug = useParams().slug || siteSlug;
   const navigate = useNavigate();
+  const { me, signOut } = useApp();
+  const stale = useStale();
+  useWakeLock();
   const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [step, setStep] = useState('welcome'); // welcome | menu | review | done
   const [lang, setLang] = useState('en');
   const [stall, setStall] = useState('all');
@@ -37,8 +43,8 @@ export default function SelfKiosk({ slug: siteSlug }) {
   const printSlip = store.get('ch.kiosk.print', false);
 
   const load = useCallback(() => api(`/public/courts/${encodeURIComponent(slug)}?channel=kiosk`)
-    .then(d => { setData(d); setError(''); })
-    .catch(e => setError(e.message)), [slug]);
+    .then(d => { setData(d); setError(null); stale(false); })
+    .catch(e => { setError(e); if (unreachable(e)) stale(true); }), [slug, stale]);
   useEffect(() => { load(); }, [load]);
   // Keep sold-out items and open stalls current while the screen waits.
   useEffect(() => { const id = setInterval(() => { if (step === 'welcome') load(); }, 60000); return () => clearInterval(id); }, [load, step]);
@@ -46,22 +52,14 @@ export default function SelfKiosk({ slug: siteSlug }) {
   const c = data?.court;
   usePageBrand(c && { slug: c.slug, name: c.name, logo: c.logo, color: c.color, whiteLabel: c.whiteLabel });
 
-  // Full-screen look: no site header, the display kept awake.
+  // Full-screen look: no site header.
   useEffect(() => {
     document.body.classList.add('kiosk-on');
-    let lock = null;
-    const awake = async () => {
-      try { if (document.visibilityState === 'visible' && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch { /* not supported */ }
-    };
-    awake();
-    document.addEventListener('visibilitychange', awake);
     const noMenu = e => e.preventDefault();
     document.addEventListener('contextmenu', noMenu);
     return () => {
       document.body.classList.remove('kiosk-on');
-      document.removeEventListener('visibilitychange', awake);
       document.removeEventListener('contextmenu', noMenu);
-      lock?.release().catch(() => {});
     };
   }, []);
 
@@ -84,9 +82,10 @@ export default function SelfKiosk({ slug: siteSlug }) {
   }, [idle, step, startOver]);
 
   const itemById = useMemo(() => new Map((data?.items || []).map(i => [i.id, i])), [data]);
+  const [gone, seen] = useCartCheck(!!data, cart, itemById, setCart, resolveLine);
   const stallById = useMemo(() => new Map((data?.stalls || []).map(s => [s.id, s])), [data]);
 
-  if (error) return <div className="sk sk-center"><div className="sk-error">{error}</div></div>;
+  if (error && !data) return <div className="sk sk-center"><div className="sk-error" role="alert"><p>{error.message}</p><button onClick={load}>Try again</button></div></div>;
   if (!data) return <div className="sk sk-center"><div className="sk-spinner" aria-label="Loading" /></div>;
 
   const t = translator(lang);
@@ -113,6 +112,7 @@ export default function SelfKiosk({ slug: siteSlug }) {
     if (!lines.length || busy) return;
     setBusy(true);
     setProblem('');
+    seen();
     try {
       const r = await api(`/public/courts/${encodeURIComponent(slug)}/orders`, {
         method: 'POST',
@@ -131,12 +131,14 @@ export default function SelfKiosk({ slug: siteSlug }) {
     }
   };
 
-  // Hidden way out for staff: hold the logo for three seconds.
+  // Hidden way out for staff: hold the logo for three seconds. If this browser is signed in it is signed out, so a customer
+  // who finds this never lands in the business's own screens.
   const holdStart = () => {
-    holdTimer.current = setTimeout(() => {
-      if (confirm('Close the self-order kiosk on this screen?')) {
+    holdTimer.current = setTimeout(async () => {
+      if (await ask(`Close the self-order kiosk on this screen?${me ? ' You will be signed out, and need your password to get back in.' : ''}`, 'Close kiosk')) {
+        if (me && !await signOut()) return;
         if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-        navigate('/');
+        navigate(me ? '/login' : '/');
       }
     }, 3000);
   };
@@ -165,7 +167,7 @@ export default function SelfKiosk({ slug: siteSlug }) {
             <div className="sk-paused"><b>{t('kPaused')}</b><span>{t('pausedHint')}</span></div>
           ) : (
             <>
-              <button className="sk-tap" onClick={() => setStep('menu')}><span aria-hidden="true">👆</span>{t('kTap')}</button>
+              <button className="sk-tap" onClick={() => setStep('menu')}>{t('kTap')}</button>
               <p className="sk-how">{t('kHow')}</p>
             </>
           )}
@@ -181,10 +183,10 @@ export default function SelfKiosk({ slug: siteSlug }) {
   const top = (
     <header className="sk-top">
       {logo}
-      <b className="sk-name">{c.name}</b>
+      <h1 className="sk-name">{c.name}</h1>
       <span className="grow" />
       {langSwitch}
-      <button className="sk-ghost" onClick={startOver}>✕ {t('kStartOver')}</button>
+      <button className="sk-ghost" onClick={startOver}><Icon name="close" />{t('kStartOver')}</button>
     </header>
   );
 
@@ -202,7 +204,7 @@ export default function SelfKiosk({ slug: siteSlug }) {
     return (
       <div className="sk sk-done" lang={lang}>
         <div className="sk-done-card">
-          <div className="sk-check" aria-hidden="true">✓</div>
+          <div className="sk-check" aria-hidden="true"><Icon name="check" /></div>
           <span className="sk-token-label">{t('kToken')}</span>
           <b className="sk-token">#{placed.number}</b>
           <p className="sk-pay">{t('kPayNow', { amount: money(placed.totalCents, cur) })}</p>
@@ -252,12 +254,13 @@ export default function SelfKiosk({ slug: siteSlug }) {
           </div>
           <label className="sk-name-field">{t('kName')}
             <input value={name} maxLength={40} onChange={e => setName(e.target.value)} autoComplete="off" enterKeyHint="done" /></label>
+          {gone && <div className="sk-problem" role="alert">{t('cartGone')}</div>}
           {problem && <div className="sk-problem" role="alert">{problem}</div>}
         </div>
         <footer className="sk-bar">
-          <button className="sk-ghost sk-big" onClick={() => setStep('menu')}>← {t('kAddMore')}</button>
+          <button className="sk-ghost sk-big" onClick={() => setStep('menu')}>{t('kAddMore')}</button>
           <button className="primary sk-big sk-go" disabled={!lines.length || busy || paused} onClick={place}>
-            {busy ? '…' : t('kPlace', { amount: money(total, cur) })}
+            {busy ? t('placing') : t('kPlace', { amount: money(total, cur) })}
           </button>
         </footer>
         {idleWarn}
@@ -324,7 +327,7 @@ export default function SelfKiosk({ slug: siteSlug }) {
         </div>
       </div>
       <footer className={`sk-bar ${count ? 'has' : ''}`}>
-        <span className="sk-bar-sum">🛒 <b>{count === 1 ? t('oneItem') : t('itemsCount', { n: count })}</b><span>{money(total, cur)}</span></span>
+        <span className="sk-bar-sum"><Icon name="cart" /><b>{count === 1 ? t('oneItem') : t('itemsCount', { n: count })}</b><span>{money(total, cur)}</span></span>
         <button className="primary sk-big sk-go" disabled={!count} onClick={() => setStep('review')}>{t('kReview')} →</button>
       </footer>
       {picking && <OptionPicker item={picking} cur={cur} labels={optionLabels(t)} name={itemText(picking, lang).name}

@@ -50,6 +50,14 @@ public class ApiExceptionHandler {
   @ExceptionHandler(AsyncRequestNotUsableException.class)
   public void clientGone(AsyncRequestNotUsableException e) {}
 
+  /** The connection broke while answering (usually a closed browser): there is nobody left to answer. */
+  @ExceptionHandler(java.io.IOException.class)
+  public ResponseEntity<Map<String, String>> connection(java.io.IOException e, jakarta.servlet.http.HttpServletResponse res) {
+    String type = res.getContentType();
+    if (res.isCommitted() || (type != null && type.startsWith("text/event-stream"))) return null;
+    return other(e);
+  }
+
   @ExceptionHandler(Exception.class)
   public ResponseEntity<Map<String, String>> other(Exception e) {
     log.error("Unhandled error", e);

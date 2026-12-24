@@ -11,5 +11,6 @@ export default defineConfig({
       '/api': { target: 'http://localhost:4000', changeOrigin: false },
     },
   },
-  build: { outDir: 'dist', sourcemap: true },
+  // No source maps in the published files: they would hand out the readable source of the staff app and the console.
+  build: { outDir: 'dist', sourcemap: false },
 });

@@ -58,18 +58,22 @@ public class AuthController {
     return jdbc.sql("SELECT * FROM users WHERE id = ?").param(id).query(UserRow.class).single();
   }
 
+  /**
+   * Signed in with a password only. For a business account that counts as having just confirmed it is them; a platform
+   * owner's confirmation is always two-factor.
+   */
   private Map<String, Object> session(UserRow u) {
-    return session(u, null);
+    return session(u, "platform_admin".equals(u.role()) ? null : java.time.Instant.now().getEpochSecond(), null);
   }
 
-  /** A signed-in session. Platform owners' sessions also start their idle clock and carry when two-factor was confirmed. */
-  public Map<String, Object> session(UserRow u, Long mfaAt) {
+  /** A signed-in session: when they last confirmed it is them, and the session's id if this renews one. Starts a platform owner's idle clock. */
+  public Map<String, Object> session(UserRow u, Long confirmedAt, String sessionId) {
     if ("platform_admin".equals(u.role())) jdbc.sql("UPDATE users SET last_seen_at = now() WHERE id = ?").param(u.id()).update();
-    return obj("user", u.out(), "token", jwt.issue(u, mfaAt), "maxAgeSeconds", jwt.sessionSeconds(u));
+    return obj("user", u.out(), "token", jwt.issue(u, confirmedAt, sessionId), "maxAgeSeconds", jwt.sessionSeconds(u));
   }
 
   /**
-   * The password was right but this platform owner has two-factor on: no session yet, only a 5-minute token for the
+   * The password was right but this account has two-factor on: no session yet, only a 5-minute token for the
    * second step (POST /api/auth/mfa/verify).
    */
   private Map<String, Object> secondStep(UserRow u) {
@@ -96,25 +100,46 @@ public class AuthController {
     String pw = Check.str(b.get("password"), "Password", 200);
     UserRow u = jdbc.sql("SELECT * FROM users WHERE lower(email) = ?").param(email).query(UserRow.class).optional().orElse(null);
     boolean platform = u != null && "platform_admin".equals(u.role());
-    if (platform) {
-      OffsetDateTime until = guard.lockedUntil(u);
-      if (until != null) {
-        passwords.matches(pw, dummyHash); // same time as any other answer
-        throw guard.lockedError(until);
-      }
+    if (u != null && guard.lockedUntil(u) != null) {
+      // The usual answer, in the usual time, so a lock does not reveal which emails have accounts. They have been emailed.
+      passwords.matches(pw, dummyHash);
+      throw wrong();
     }
     boolean ok = passwords.matches(pw, u == null ? dummyHash : u.passwordHash());
     TenantRow site = Auth.site(req);
+    // The platform console's own sign-in only takes platform owners; anyone else gets the usual answer, which gives nothing away.
+    if ("console".equals(b.get("area")) && !platform) throw wrong();
     if (!ok || u == null || !Boolean.TRUE.equals(u.isActive()) || (site != null && !site.id().equals(u.tenantId()))) {
-      if (!ok && platform && Boolean.TRUE.equals(u.isActive())) guard.failed(u);
-      throw new ApiException(401, "Wrong email or password", "BAD_CREDENTIALS");
+      if (!ok && u != null && Boolean.TRUE.equals(u.isActive())) guard.failed(u);
+      throw wrong();
     }
-    if (platform && u.mfaEnabledAt() != null) return secondStep(u);
-    guard.succeeded(u);
     if (u.tenantId() != null && !tenants.byId(u.tenantId()).map(TenantRow::active).orElse(false)) {
       throw new ApiException(403, "This food court account is suspended. Contact the platform administrator.", "SUSPENDED");
     }
+    if (u.mfaEnabledAt() != null) return secondStep(u);
+    guard.succeeded(u);
     return session(u);
+  }
+
+  private static ApiException wrong() {
+    return new ApiException(401, "Wrong email or password", "BAD_CREDENTIALS");
+  }
+
+  /** Ends this session on the server too, so a copy of its cookie stops working. Other devices stay signed in. */
+  @PostMapping("/logout")
+  public Map<String, Object> logout(HttpServletRequest req) {
+    String id = Auth.sessionId(req);
+    if (Auth.optional(req) != null && !id.isEmpty()) {
+      jdbc.sql("INSERT INTO ended_sessions (id, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING")
+          .params(id, OffsetDateTime.now().plusSeconds(jwt.sessionSeconds())).update();
+    }
+    return obj("ok", true);
+  }
+
+  /** An ended session is only worth remembering until its token would have run out anyway. */
+  @org.springframework.scheduling.annotation.Scheduled(fixedRate = 3_600_000, initialDelay = 60_000)
+  public void forgetEndedSessions() {
+    jdbc.sql("DELETE FROM ended_sessions WHERE expires_at < now()").update();
   }
 
   /**
@@ -135,7 +160,7 @@ public class AuthController {
     out.put("user", cu.user().out());
     out.put("tenant", cu.tenant() == null ? null : tenants.tenantOut(cu.tenant()));
     if (cu.tenant() != null) out.put("billing", billing.state(cu.tenant()));
-    if (cu.is("platform_admin")) out.put("mfa", twoFactor.methods(cu.user().id()));
+    if (cu.user().canUseTwoFactor()) out.put("mfa", twoFactor.methods(cu.user().id()));
     if (cu.user().stallId() != null) {
       out.put("stall", jdbc.sql("SELECT id, name, emoji FROM stalls WHERE id = ?").param(cu.user().stallId()).query().singleRow());
     }
@@ -167,8 +192,8 @@ public class AuthController {
     UserRow who = tokens.peek(b.get("token"), "reset_password");
     String pw = PasswordPolicy.check(b.get("password"), who.role(), who.email()); // checked before the link is used up
     UserRow u = setPassword(tokens.consume(b.get("token"), "reset_password"), pw);
-    // A reset link only proves access to the email inbox: platform owners with two-factor still need their second step.
-    if ("platform_admin".equals(u.role()) && u.mfaEnabledAt() != null) return secondStep(u);
+    // A reset link only proves access to the email inbox: anyone with two-factor on still needs their second step.
+    if (u.mfaEnabledAt() != null) return secondStep(u);
     guard.succeeded(u);
     return session(u);
   }
@@ -199,13 +224,21 @@ public class AuthController {
 
   /** Keeps this device signed in (new token) and signs out every other one. */
   @PostMapping("/change-password")
-  @Transactional
+  @Transactional(noRollbackFor = ApiException.class)
   public Map<String, Object> changePassword(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
     UserRow u = Auth.require(req).user();
     Map<String, Object> b = Check.body(body);
     String current = Check.str(b.get("currentPassword"), "Current password", 200);
     String pw = PasswordPolicy.check(b.get("newPassword"), u.role(), u.email());
-    if (!passwords.matches(current, u.passwordHash())) throw ApiException.bad("Your current password is not right");
-    return session(setPassword(u, pw), Auth.mfaAt(req)); // this device stays signed in as it was
+    checkPassword(u, current, "Your current password is not right");
+    return session(setPassword(u, pw), Auth.confirmedAt(req), null); // this device stays signed in as it was
+  }
+
+  /** The signed-in person's own password; wrong guesses count towards the lockout. */
+  public void checkPassword(UserRow u, String given, String message) {
+    guard.checkNotLocked(u);
+    if (passwords.matches(given, u.passwordHash())) return;
+    guard.failed(u);
+    throw ApiException.bad(message);
   }
 }

@@ -17,6 +17,15 @@ export function groupByCategory(items, categories = []) {
   return [...groups.values(), more].filter(g => g.items.length > 0);
 }
 
+/** Whether a dish fits what a customer typed: every word must be in its name (either language), description or stall. */
+export function matchesMenu(item, query, lang, stallName = '') {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const tr = item.translations?.[lang] || {};
+  const text = [item.name, item.description, tr.name, tr.description, stallName].filter(Boolean).join(' ').toLowerCase();
+  return words.every(w => text.includes(w));
+}
+
 /** A category's name in the guest's language, falling back to English. */
 export function categoryName(c, lang, t) {
   if (c.auto && t) return t('popular');

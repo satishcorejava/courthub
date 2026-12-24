@@ -44,7 +44,9 @@ public class AuthFilter extends OncePerRequestFilter {
     if (header != null && header.startsWith("Bearer ")) {
       JwtService.Claims claims = jwt.verify(header.substring(7));
       UserRow user = claims == null ? null
-          : jdbc.sql("SELECT * FROM users WHERE id = ? AND is_active").param(claims.userId()).query(UserRow.class).optional().orElse(null);
+          : jdbc.sql("""
+              SELECT * FROM users u WHERE id = ? AND is_active
+              AND NOT EXISTS (SELECT 1 FROM ended_sessions e WHERE e.id = ?)""").params(claims.userId(), claims.sessionId()).query(UserRow.class).optional().orElse(null);
       boolean current = user != null && claims.version() == (user.tokenVersion() == null ? 0 : user.tokenVersion());
       boolean sameSite = current && (site == null || site.id().equals(user.tenantId()));
       if (sameSite && "platform_admin".equals(user.role()) && !platformActive(user, claims)) {
@@ -57,7 +59,8 @@ public class AuthFilter extends OncePerRequestFilter {
               "This food court account is suspended. Contact the platform administrator.", "SUSPENDED"));
         } else {
           req.setAttribute(Auth.USER_ATTR, new Auth.CurrentUser(user, tenant));
-          if (claims.mfaAt() != null) req.setAttribute(Auth.MFA_AT_ATTR, claims.mfaAt());
+          req.setAttribute(Auth.SESSION_ATTR, claims.sessionId());
+          if (claims.confirmedAt() != null) req.setAttribute(Auth.CONFIRMED_AT_ATTR, claims.confirmedAt());
         }
       } else if (claims != null && user != null && !current) {
         req.setAttribute(Auth.ERROR_ATTR, new ApiException(401, "Your password was changed. Please sign in again.", "UNAUTHENTICATED"));

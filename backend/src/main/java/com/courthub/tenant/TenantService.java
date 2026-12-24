@@ -14,10 +14,34 @@ import org.springframework.stereotype.Service;
 public class TenantService {
   private final JdbcClient jdbc;
   private final AppProperties props;
+  private final String platformHost;
 
   public TenantService(JdbcClient jdbc, AppProperties props) {
     this.jdbc = jdbc;
     this.props = props;
+    this.platformHost = hostOf(props.publicUrl());
+  }
+
+  private static String hostOf(String url) {
+    try {
+      String h = java.net.URI.create(url == null ? "" : url.trim()).getHost();
+      return h == null ? "" : h.toLowerCase(java.util.Locale.ROOT);
+    } catch (IllegalArgumentException e) {
+      return "";
+    }
+  }
+
+  /**
+   * Addresses no business may take as its own: CourtHub's address, anything under it, and the domain it sits on (with
+   * app.courthub.com: courthub.com and everything under that). On a reachable server also names that only work locally.
+   */
+  public boolean reservedHost(String host) {
+    if (platformHost.isEmpty()) return false;
+    if (host.equals(platformHost)) return true;
+    if (com.courthub.auth.PlatformSetup.isLocal(props.publicUrl())) return false; // development: sindus.localhost and the like
+    String base = platformHost.replaceFirst("^(www|app|my|order|orders|portal|admin|console)\\.(?=[^.]+\\.)", "");
+    return host.equals(base) || host.endsWith("." + base) || platformHost.endsWith("." + host)
+        || host.equals("localhost") || host.endsWith(".localhost") || host.endsWith(".test") || host.endsWith(".local") || host.endsWith(".internal");
   }
 
   public Optional<TenantRow> byId(UUID id) {
@@ -29,7 +53,8 @@ public class TenantService {
   }
 
   public Optional<TenantRow> byDomain(String host) {
-    if (host == null || host.isBlank()) return Optional.empty();
+    // CourtHub's own address never belongs to a business, whatever is stored.
+    if (host == null || host.isBlank() || host.equalsIgnoreCase(platformHost)) return Optional.empty();
     return jdbc.sql("SELECT * FROM tenants WHERE custom_domain = ?").param(host.toLowerCase()).query(TenantRow.class).optional();
   }
 
@@ -88,10 +113,17 @@ public class TenantService {
     m.put("businessType", t.businessType());
     m.put("tagline", t.tagline());
     m.put("logo", t.logoData());
+    m.put("coverUrl", coverUrl(t));
     m.put("color", t.brandColor());
     m.put("menuLanguages", langs(t));
     m.put("kiosk", has(t.id(), "kiosk"));
     return m;
+  }
+
+  /** The public, cacheable link to the business's cover photo, or null when it has none. */
+  public String coverUrl(TenantRow t) {
+    return jdbc.sql("SELECT version FROM tenant_covers WHERE tenant_id = ?").param(t.id()).query(Long.class).optional()
+        .map(v -> "/api/public/courts/" + t.slug() + "/cover?v=" + v).orElse(null);
   }
 
   public Map<String, Object> brandOut(TenantRow t) {
@@ -102,6 +134,7 @@ public class TenantService {
     m.put("businessType", t.businessType());
     m.put("color", t.brandColor());
     m.put("logo", t.logoData());
+    m.put("coverUrl", coverUrl(t));
     m.put("tagline", t.tagline());
     m.put("whiteLabel", whiteLabel(t));
     return m;
@@ -123,6 +156,7 @@ public class TenantService {
     m.put("phoneCountryCode", t.phoneCountryCode());
     m.put("brandColor", t.brandColor());
     m.put("logo", t.logoData());
+    m.put("coverUrl", coverUrl(t));
     m.put("tagline", t.tagline());
     m.put("customDomain", t.customDomain() == null ? "" : t.customDomain());
     m.put("trialEndsAt", t.trialEndsAt());

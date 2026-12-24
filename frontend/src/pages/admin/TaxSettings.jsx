@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../../app-context.jsx';
 import { api, money } from '../../lib.js';
 import { BillRows, computeBill } from '../../bill.jsx';
+import { FormError } from '../../ui.jsx';
 
 export const GST_RATES = [0, 5, 12, 18, 28];
 
@@ -42,9 +43,9 @@ export default function TaxSettings({ tenant, onSaved }) {
   return (
     <form className="card form" onSubmit={save}>
       <h3>Tax and bills</h3>
-      <div className="seg" role="radiogroup" aria-label="Kind of tax">
-        <button type="button" role="radio" aria-checked={!gst} className={!gst ? 'on' : ''} onClick={() => setF(x => ({ ...x, taxMode: 'simple' }))}>Simple tax</button>
-        <button type="button" role="radio" aria-checked={gst} className={gst ? 'on' : ''} onClick={() => setF(x => ({ ...x, taxMode: 'gst' }))}>GST (India)</button>
+      <div className="seg" role="group" aria-label="Kind of tax">
+        <button type="button" aria-pressed={!gst} className={!gst ? 'on' : ''} onClick={() => setF(x => ({ ...x, taxMode: 'simple' }))}>Simple tax</button>
+        <button type="button" aria-pressed={gst} className={gst ? 'on' : ''} onClick={() => setF(x => ({ ...x, taxMode: 'gst' }))}>GST (India)</button>
       </div>
       {gst && <>
         <p className="small muted">Bills say "Tax invoice", show your GSTIN and registered name, and split tax into CGST and SGST.</p>
@@ -74,7 +75,7 @@ export default function TaxSettings({ tenant, onSaved }) {
         <BillRows b={example} row={(l, c, k) => <div className={`row between small ${k === 'k-total' ? 'total' : k === 'k-incl' ? 'muted' : ''}`}>
           <span>{l}</span><span>{money(c, cur)}</span></div>} />
       </div>
-      {error && <div className="banner warn" role="alert"><span>{error}</span></div>}
+      <FormError>{error}</FormError>
       <button className="primary" disabled={busy}>Save tax settings</button>
     </form>
   );

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { resizePhoto } from '../../lib.js';
+import Icon from '../../components/Icon.jsx';
 import { CATEGORY_CHANNELS, hoursText } from '../../menuGroups.js';
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
-const SWATCHES = ['#ea580c', '#dc2626', '#db2777', '#7c3aed', '#2563eb', '#0f766e', '#16a34a', '#a16207'];
+const SWATCHES = [['#ea580c', 'Orange'], ['#dc2626', 'Red'], ['#db2777', 'Pink'], ['#7c3aed', 'Purple'], ['#2563eb', 'Blue'], ['#0f766e', 'Teal'], ['#16a34a', 'Green'], ['#a16207', 'Mustard']];
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 /**
@@ -50,10 +51,10 @@ export default function CategoryRules({ cat, timeZone, send, act }) {
 
       <fieldset className="cr-block">
         <legend>When it is served</legend>
-        <div className="seg two-tabs cr-mode" role="radiogroup" aria-label="Serving hours">
-          <button type="button" role="radio" aria-checked={!timed} className={!timed ? 'on' : ''}
+        <div className="seg two-tabs cr-mode" role="group" aria-label="Serving hours">
+          <button type="button" aria-pressed={!timed} className={!timed ? 'on' : ''}
             onClick={allDay}>All day</button>
-          <button type="button" role="radio" aria-checked={timed} className={timed ? 'on' : ''} onClick={() => !timed && edit(x => x)}>Set hours</button>
+          <button type="button" aria-pressed={timed} className={timed ? 'on' : ''} onClick={() => !timed && edit(x => x)}>Set hours</button>
         </div>
         {timed && (
           <>
@@ -70,7 +71,7 @@ export default function CategoryRules({ cat, timeZone, send, act }) {
                 <label>From <input type="time" value={w.from} required onChange={e => edit(x => { x.times[n].from = e.target.value; return x; })} /></label>
                 <label>to <input type="time" value={w.to} required onChange={e => edit(x => { x.times[n].to = e.target.value; return x; })} /></label>
                 {h.times.length > 1 && (
-                  <button type="button" className="ghost sm" aria-label={`Remove time ${n + 1}`} onClick={() => edit(x => ({ ...x, times: x.times.filter((_, i) => i !== n) }))}>✕</button>
+                  <button type="button" className="ghost sm" aria-label={`Remove time ${n + 1}`} onClick={() => edit(x => ({ ...x, times: x.times.filter((_, i) => i !== n) }))}><Icon name="close" /></button>
                 )}
               </div>
             ))}
@@ -98,12 +99,12 @@ export default function CategoryRules({ cat, timeZone, send, act }) {
               onChange={e => { setPhoto(e.target.files[0]); e.target.value = ''; }} />
           </label>
           <div className="grid" style={{ gap: 8 }}>
-            <div className="cr-swatches" role="radiogroup" aria-label="Tile colour">
-              <button type="button" role="radio" aria-checked={!cat.color} className={`sw none ${!cat.color ? 'on' : ''}`} aria-label="No colour"
+            <div className="cr-swatches" role="group" aria-label="Tile colour">
+              <button type="button" aria-pressed={!cat.color} className={`sw none ${!cat.color ? 'on' : ''}`} aria-label="No colour"
                 onClick={() => send(`/admin/categories/${cat.id}`, 'PATCH', { color: '' })} />
-              {SWATCHES.map(c => (
-                <button type="button" key={c} role="radio" aria-checked={cat.color === c} className={`sw ${cat.color === c ? 'on' : ''}`}
-                  style={{ background: c }} aria-label={`Colour ${c}`} onClick={() => send(`/admin/categories/${cat.id}`, 'PATCH', { color: c })} />
+              {SWATCHES.map(([c, name]) => (
+                <button type="button" key={c} aria-pressed={cat.color === c} className={`sw ${cat.color === c ? 'on' : ''}`}
+                  style={{ background: c }} aria-label={name} title={name} onClick={() => send(`/admin/categories/${cat.id}`, 'PATCH', { color: c })} />
               ))}
             </div>
             <div className="row">

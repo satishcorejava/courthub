@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import Icon from './components/Icon.jsx';
 import { NavLink } from 'react-router';
 import { useApp } from './app-context.jsx';
 import { api, money, razorpayCheckout } from './lib.js';
@@ -37,7 +38,7 @@ export function useFeatures(enabled = true) {
   return [d, reload];
 }
 
-const day = iso => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const day = iso => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const DAY = 86400000;
 const daysLeft = iso => Math.max(0, Math.ceil((new Date(iso) - Date.now()) / DAY));
 const addMonths = (d, n) => { const x = new Date(d); x.setMonth(x.getMonth() + n); return x; };
@@ -264,7 +265,7 @@ export function Upsell({ feature, compact = false }) {
   if (!owner) {
     return (
       <div className={compact ? 'upsell compact' : 'card upsell'}>
-        <span className="lock" aria-hidden="true">🔒</span>
+        <span className="lock"><Icon name="lock" /></span>
         <div><b>Not part of your plan</b><p className="small muted">Ask your owner to add it under Billing.</p></div>
       </div>
     );
@@ -274,7 +275,7 @@ export function Upsell({ feature, compact = false }) {
     // Taken off sale by CourtHub.
     return (
       <div className={compact ? 'upsell compact' : 'card upsell'}>
-        <span className="lock" aria-hidden="true">🔒</span>
+        <span className="lock"><Icon name="lock" /></span>
         <div><b>Not part of your plan</b><p className="small muted">This add-on is not offered at the moment.</p></div>
       </div>
     );
@@ -283,7 +284,7 @@ export function Upsell({ feature, compact = false }) {
   if (compact) {
     return (
       <div className="upsell compact" role="note">
-        <span className="lock" aria-hidden="true">🔒</span>
+        <span className="lock"><Icon name="lock" /></span>
         <div className="grow"><b>{f.name}</b> is an add-on · {money(f.priceCents, d.plan.currency)} a month
           {other.length > 0 && <span className="muted"> · in {other.join(', ')}</span>}</div>
         <GetIt f={f} d={d} compact />
@@ -294,7 +295,7 @@ export function Upsell({ feature, compact = false }) {
     <div className="card upsell">
       <div className="upsell-art" aria-hidden="true">{f.icon}</div>
       <div className="upsell-body">
-        <span className="pill warn">🔒 Add-on</span>
+        <span className="pill warn"><Icon name="lock" /> Add-on</span>
         <h3>{f.name}</h3>
         <p>{f.blurb}</p>
         {REQUIRES[f.requires] && <p className="small muted">{REQUIRES[f.requires]}</p>}

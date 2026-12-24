@@ -58,7 +58,7 @@ public class SignupController {
   @GetMapping("/plans")
   public Map<String, Object> plans(HttpServletRequest req) {
     guard(req);
-    return obj("plans", camel(jdbc.sql("SELECT id, name, price_cents, currency, max_stalls, notifications, white_label, features FROM plans ORDER BY sort")
+    return obj("plans", camel(jdbc.sql("SELECT id, name, price_cents, currency, max_stalls, notifications, white_label, features, audience FROM plans WHERE on_sale ORDER BY sort")
         .query().listOfRows()), "trialDays", trialDays);
   }
 
@@ -88,6 +88,6 @@ public class SignupController {
     mailer.send("welcome", created.user().email(), obj("name", created.user().name(), "tenantName", created.tenant().name(),
         "trialDays", trialDays, "link", mailer.link("verify/" + token)), created.tenant().id(), null);
     return obj("user", created.user().out(), "tenant", tenants.tenantOut(created.tenant()),
-        "token", jwt.issue(created.user()), "maxAgeSeconds", jwt.sessionSeconds());
+        "token", jwt.issue(created.user(), java.time.Instant.now().getEpochSecond()), "maxAgeSeconds", jwt.sessionSeconds());
   }
 }

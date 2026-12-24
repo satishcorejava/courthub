@@ -3,6 +3,7 @@ package com.courthub.config;
 import com.courthub.auth.JwtService;
 import com.courthub.tenant.TenantService;
 import com.courthub.web.AuthFilter;
+import com.courthub.web.BodyLimitFilter;
 import com.courthub.web.InternalKeyFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,6 +34,7 @@ public class SecurityConfig {
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(a -> a.anyRequest().permitAll())
         .addFilterBefore(new InternalKeyFilter(props.internalKey()), SecurityContextHolderFilter.class)
+        .addFilterBefore(new BodyLimitFilter(), SecurityContextHolderFilter.class)
         .addFilterAfter(new AuthFilter(jwt, jdbc, tenants), SecurityContextHolderFilter.class)
         .build();
   }

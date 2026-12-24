@@ -18,6 +18,7 @@ import net from 'node:net';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { pwaRoutes } from './pwa.js';
 
 const env = process.env;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -211,6 +212,13 @@ app.use('/api', createProxyMiddleware({
       res.status(502).json({ error: 'The service is starting or unavailable. Please try again shortly.', code: 'BACKEND_UNAVAILABLE' });
     },
   },
+}));
+
+// ---------- Installing as an app: manifests and icons ----------
+app.use('/pwa', limit(60e3, 240), pwaRoutes(async (p, req) => {
+  const { Authorization, ...headers } = backendHeaders(req); // the same answer for everyone, so never asked as the person signed in
+  const r = await fetch(config.backendUrl + p, { headers, signal: AbortSignal.timeout(8000) });
+  return { status: r.status, data: await r.json().catch(() => null) };
 }));
 
 // ---------- React app ----------

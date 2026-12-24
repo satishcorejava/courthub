@@ -52,6 +52,7 @@ The original all-in-one Node prototype was removed from the repository; it is ke
 | — | Platform console at `/console` (V23): its own sign-in that accepts only platform owners, then two-factor. Businesses (search, filters, one page each: plan, trial, entitlements, limits, managers, suspend with a reason), an entitlements grid of every business against every feature, plans that can be created, copied, taken off sale or deleted, add-ons, team, emails, and a log of every change. New owners are emailed a link to choose their password (`pages/console/`) | Done |
 | — | One design for every screen: the same frame for every staff role (cashiers, waiters and kitchen staff included), shared loading, error, empty and confirm states (`frontend/src/ui.jsx`), a "Not connected" notice while live updates are down, unsaved entries kept or asked about, a pickup board made for a TV, page titles, 44px touch targets, and AA contrast in light and dark for any brand colour | Done |
 | — | Security hardening (V24): sessions end on the server when you sign out, sign-in lockout for every account, two-factor for business owners (optional) and password or second step asked again (15 minutes) for payment details and owners, the internal key checked on every request however its path is written, request size limits, start-up refused with development keys or mock payments on a public `PUBLIC_URL` (`ProductionChecks`), reserved web addresses, invitations only from a confirmed email, a limit on unpaid cash orders per phone, and cash totals hidden from a cashier until the drawer is counted | Done |
+| — | Installable app (PWA): each business's ordering page installs under its own name, colour and logo; the staff app, console, kiosk and pickup board install as their own apps (`bff/pwa.js` makes the manifests and icons). A service worker (`frontend/pwa/sw.js`) keeps the app's files and the public menu, so both open without a connection; orders, sales and sign-in are never stored on the device, and ordering or paying needs a connection. Staff are told when a new version is ready; the pickup board and an idle kiosk reload by themselves | Done |
 
 ## Run it (development)
 
@@ -103,16 +104,18 @@ cd D:\Hotel\bff; npm test
     limits, invitations, password reset and change (other sessions signed out), email confirmation, subscribing and
     cancelling, ordering pausing after the trial and grace period, menu translations, and counter billing (Cashier
     role limits, cash change, phone orders paid at the counter, closing report totals, UPI ID check), and item photos (real JPEG/PNG/WebP only, 400 KB limit, versioned links), and item numbers (unique per business, auto-numbered per stall, custom series per stall with overlap and full-series checks, renumbering), and table service (seating, rounds, guest QR orders held for confirmation, voids, served, move, merge, discount, split settlement, report, QR secrecy, switched off for food courts).
-- **Gateway (16 tests, under a second):** the real `server.js` in front of a fake backend.
+- **Gateway (25 tests, under a second):** the real `server.js` in front of a fake backend.
   - **Session cookie:** HttpOnly, never visible to scripts; browser-sent credentials and internal key dropped.
   - **Requests:** JSON-only writes, webhooks passed through byte-for-byte, rate limiting, live-update streams.
   - **Pages:** security headers, React page fallback, clear error when the backend is down.
+  - **Installing:** manifest and icons per business, its own web address, missing or damaged logos.
 
 - **Phonetic typing (5 tests, same command):** `idly` → ఇడ్లీ / இட்லி / इडली / ಇಡ್ಲಿ, word list, choices, learning from saved translations.
 - **Customer page translations (4 tests, `npm test` in `frontend`):** every phrase exists in Telugu, Tamil, Hindi and Kannada,
   in the right script, with the same placeholders as English.
 - **Bill calculation and cart lines (9 tests, same command):** the browser's tax maths matches the server's (rates, discount spread,
   service charge, packaging, prices with tax, round-off); items with options are kept, priced and sent correctly.
+- **Installed app (4 tests, same command):** which app each page belongs to, and the service worker: what opens offline, that private data is never kept, and that prices are always the newest when online.
 
 The React screens themselves have no automated tests yet; they are checked by building them and using them in the browser.
 Customer page text lives in `frontend/src/i18n.js`; add a phrase there in all five languages before using it.
@@ -156,4 +159,5 @@ In the `prod` profile all four default to `none` (off) unless set.
 5. **Alerts** — Twilio credentials, an approved WhatsApp template, and SMS templates registered on DLT (India).
 6. **Custom domains** — automatic HTTPS certificates for businesses' own addresses (e.g. Caddy on-demand TLS or
    Cloudflare for SaaS).
-7. **Operations** — HTTPS, PostgreSQL backups, logging and monitoring.
+7. **Installing the app** — phones only offer it over HTTPS (or on localhost). The service worker is part of `npm run build`; it does not run under the Vite dev server.
+8. **Operations** — HTTPS, PostgreSQL backups, logging and monitoring.

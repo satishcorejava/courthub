@@ -11,6 +11,11 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const seen = []; // requests the fake backend received
+const COURTS = {
+  noodle: { name: 'Noodle "House"', color: '#1864ab', tagline: 'Fresh noodles', logo: `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#ff0000"/></svg>').toString('base64')}` },
+  plain: { name: 'Plain', color: '', tagline: '', logo: '' },
+  broken: { name: 'Broken', color: 'red', tagline: '', logo: 'data:image/png;base64,AAAA' },
+};
 let backend, gateway, base, backendUp = true;
 
 /** Fake Spring Boot backend: answers like the real one for the few paths the tests use. */
@@ -28,6 +33,9 @@ function fakeBackend() {
       }
       if (req.url === '/api/auth/me') return req.headers.authorization === 'Bearer session-token-123' ? send(200, { user: { id: 'u1' } })
         : req.headers.authorization ? (res.setHeader('X-Session-Ended', '1'), send(200, { signedIn: false })) : send(200, { signedIn: false });
+      if (req.url === '/api/site') return send(200, req.headers['x-site-host'] === 'order.noodle.test' ? { mode: 'tenant', brand: { slug: 'noodle' } } : { mode: 'platform' });
+      const court = /^\/api\/public\/courts\/([a-z-]+)$/.exec(req.url)?.[1];
+      if (COURTS[court] || court === 'nobody') return COURTS[court] ? send(200, { court: { slug: court, ...COURTS[court] } }) : send(404, { error: 'Not found' });
       if (req.url === '/api/expired') return send(401, { error: 'Session expired' });
       if (req.url === '/api/kitchen/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -71,6 +79,48 @@ after(() => {
 const call = (p, opts = {}) => fetch(base + p, { redirect: 'manual', ...opts });
 const lastSeen = url => [...seen].reverse().find(r => r.url === url);
 const cookieOf = res => res.headers.getSetCookie().find(c => c.startsWith('ch_session='));
+
+describe('installing as an app', () => {
+  const get = (p, headers = {}) => new Promise((resolve, reject) => http.get(base + p, { headers }, res => {
+    const parts = []; res.on('data', d => parts.push(d)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }));
+  }).on('error', reject));
+
+  test('a store installs under its own name, colour and icons', async () => {
+    const r = await get('/pwa/store/noodle.webmanifest', { Cookie: 'ch_session=session-token-123' });
+    assert.equal(r.status, 200);
+    assert.match(r.headers['content-type'], /manifest\+json/);
+    const m = JSON.parse(r.body);
+    assert.equal(m.name, 'Noodle "House"');
+    assert.deepEqual([m.id, m.start_url, m.scope, m.display, m.theme_color], ['/c/noodle', '/c/noodle', '/c/noodle', 'standalone', '#1864ab']);
+    assert.doesNotMatch(r.body.toString(), /courthub/i);
+    // The answer is shared between callers, so it is never asked for as the person signed in.
+    assert.equal(seen.filter(x => x.url === '/api/public/courts/noodle').at(-1).headers.authorization, undefined);
+    for (const i of m.icons) {
+      const png = await get(i.src);
+      assert.equal(png.headers['content-type'], 'image/png');
+      assert.match(png.headers['cache-control'], /immutable/);
+      assert.equal(`${png.body.readUInt32BE(16)}x${png.body.readUInt32BE(20)}`, i.sizes);
+    }
+  });
+
+  test('on its own web address the store starts at the home page', async () => {
+    const m = JSON.parse((await get('/pwa/store/noodle.webmanifest', { Host: 'order.noodle.test' })).body);
+    assert.deepEqual([m.id, m.start_url, m.scope], ['/c/noodle', '/', '/']);
+  });
+
+  test('no logo, or a damaged one, still gives an icon; unknown things are 404', async () => {
+    for (const p of ['/pwa/icon/plain/512.png', '/pwa/icon/broken/maskable-512.png', '/pwa/icon/-/apple-180.png']) assert.equal((await get(p)).headers['content-type'], 'image/png', p);
+    for (const p of ['/pwa/store/nobody.webmanifest', '/pwa/icon/plain/9999.png', '/pwa/icon/plain/constructor.png', '/pwa/icon/nobody/192.png', '/pwa/x']) assert.equal((await get(p)).status, 404, p);
+  });
+
+  test('staff app, kiosk, board and console', async () => {
+    const m = async p => JSON.parse((await get(p)).body);
+    assert.equal((await m('/pwa/staff/plain.webmanifest')).start_url, '/staff');
+    assert.equal((await m('/pwa/kiosk/plain.webmanifest')).display, 'fullscreen');
+    assert.equal((await m('/pwa/board/plain.webmanifest')).start_url, '/board/plain');
+    assert.equal((await m('/pwa/console.webmanifest')).name, 'CourtHub Console');
+  });
+});
 
 describe('session cookie', () => {
   test('successful sign-in moves the token into an HttpOnly cookie', async () => {

@@ -40,6 +40,8 @@ public class Notifier {
   /** Sends one message; throws on failure. */
   public interface Sender {
     String name();
+    /** Whether this channel has a number to send from. */
+    default boolean sends(String channel) { return true; }
     String send(String channel, String to, String body, String event, Map<String, String> templateVars);
   }
 
@@ -67,13 +69,14 @@ public class Notifier {
     return sender == null ? "none" : sender.name();
   }
 
-  /** Channels a customer may choose: depends on the plan and the business's settings. */
+  /** Channels a customer may choose: what can really be sent, then the plan and the business's settings. */
   public List<String> channelsFor(TenantRow t) {
+    if (sender == null) return List.of();
     Boolean planIncludes = jdbc.sql("SELECT has_feature(?, 'notifications')").param(t.id()).query(Boolean.class).single();
     if (!Boolean.TRUE.equals(planIncludes)) return List.of();
     List<String> out = new ArrayList<>();
-    if (Boolean.TRUE.equals(t.smsEnabled())) out.add("sms");
-    if (Boolean.TRUE.equals(t.whatsappEnabled())) out.add("whatsapp");
+    if (Boolean.TRUE.equals(t.smsEnabled()) && sender.sends("sms")) out.add("sms");
+    if (Boolean.TRUE.equals(t.whatsappEnabled()) && sender.sends("whatsapp")) out.add("whatsapp");
     return out;
   }
 
@@ -222,6 +225,11 @@ public class Notifier {
     }
 
     public String name() { return "twilio"; }
+
+    public boolean sends(String channel) {
+      String from = channel.equals("whatsapp") ? cfg.whatsappFrom() : cfg.smsFrom();
+      return from != null && !from.isBlank();
+    }
 
     public String send(String channel, String to, String body, String event, Map<String, String> vars) {
       Map<String, String> f = new java.util.LinkedHashMap<>();

@@ -135,6 +135,9 @@ Phonetic typing in the menu Translate window runs in the browser (`frontend/src/
 | Plan billing | `BILLING_PROVIDER=razorpay`, `BILLING_RAZORPAY_KEY_ID`, `BILLING_RAZORPAY_KEY_SECRET`, `BILLING_RAZORPAY_WEBHOOK_SECRET` (the platform's own Razorpay account, Subscriptions enabled; webhook URL `/api/webhooks/billing`, subscription.* events), `BILLING_GRACE_DAYS` (default 3), `TRIAL_DAYS` (default 14) |
 | Gateway | `NODE_ENV=production`, `INTERNAL_KEY` (same value), `BACKEND_URL`, `PORT` |
 
+Email, SMS/WhatsApp and plan billing are each off until their keys are set: the backend starts without them and logs
+"Not set up yet" with what is missing. Customers are only offered alerts that can really be sent.
+
 ## Development stand-ins
 
 With the `mock` providers nothing leaves your machine:

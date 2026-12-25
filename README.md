@@ -133,10 +133,21 @@ Phonetic typing in the menu Translate window runs in the browser (`frontend/src/
 | SMS / WhatsApp | `NOTIFY_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM`, optional `TWILIO_WHATSAPP_READY_CONTENT_SID` (approved WhatsApp template: 1 = business, 2 = order number, 3 = stalls) |
 | Email | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` (on a domain verified in Resend) |
 | Plan billing | `BILLING_PROVIDER=razorpay`, `BILLING_RAZORPAY_KEY_ID`, `BILLING_RAZORPAY_KEY_SECRET`, `BILLING_RAZORPAY_WEBHOOK_SECRET` (the platform's own Razorpay account, Subscriptions enabled; webhook URL `/api/webhooks/billing`, subscription.* events), `BILLING_GRACE_DAYS` (default 3), `TRIAL_DAYS` (default 14) |
-| Gateway | `NODE_ENV=production`, `INTERNAL_KEY` (same value), `BACKEND_URL`, `PORT` |
+| Gateway | `NODE_ENV=production`, `INTERNAL_KEY` (same value), `BACKEND_URL`, `PORT`, `TRUST_PROXY` (`1` behind a hosting platform's proxy; without it all visitors share one rate limit) |
 
 Email, SMS/WhatsApp and plan billing are each off until their keys are set: the backend starts without them and logs
 "Not set up yet" with what is missing. Customers are only offered alerts that can really be sent.
+
+### Docker images
+
+| Service | Build | Public? |
+|---|---|---|
+| Gateway and website | `docker build -f bff/Dockerfile -t courthub-web .` (from the repository root) | Yes |
+| Backend | `docker build -t courthub-backend backend` | No: only the gateway may reach it |
+
+On a hosting platform, set the gateway service's root folder to the repository root and its Dockerfile to `bff/Dockerfile`
+(with `bff` as the root folder the website is missing), and the backend service's root folder to `backend`. Both need the same
+`INTERNAL_KEY`; the gateway's `BACKEND_URL` is the backend's private address, port 8080. Run one backend only.
 
 ## Development stand-ins
 

@@ -80,6 +80,39 @@ const call = (p, opts = {}) => fetch(base + p, { redirect: 'manual', ...opts });
 const lastSeen = url => [...seen].reverse().find(r => r.url === url);
 const cookieOf = res => res.headers.getSetCookie().find(c => c.startsWith('ch_session='));
 
+describe('behind a hosting platform', () => {
+  /** A second gateway with its own settings; resolves to its address, or rejects with what it printed. */
+  const start = async extra => {
+    const port = await freePort();
+    const p = spawn(process.execPath, ['server.js'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PORT: String(port), BACKEND_URL: `http://127.0.0.1:${backend.address().port}`, INTERNAL_KEY: 'test-internal-key', ...extra } });
+    let err = '';
+    p.stderr.on('data', d => { err += d; });
+    await new Promise((resolve, reject) => {
+      p.stdout.on('data', d => String(d).includes('CourtHub gateway') && resolve());
+      p.on('exit', () => reject(new Error(err)));
+    });
+    return { url: `http://127.0.0.1:${port}`, stop: () => p.kill() };
+  };
+  const wrongPassword = (url, visitor) => fetch(`${url}/api/auth/login`, { method: 'POST', body: '{"email":"a@b.test","password":"wrong"}',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': visitor } }).then(r => r.status);
+
+  test('each visitor has their own limit, and cannot dodge it by inventing addresses', async () => {
+    const g = await start({ TRUST_PROXY: '1' });
+    try {
+      let status, n = 0;
+      // The platform adds the real address last; whatever the visitor wrote comes before it.
+      do { status = await wrongPassword(g.url, `10.9.8.${n}, 203.0.113.5`); } while (status !== 429 && ++n < 200);
+      assert.equal(status, 429);
+      assert.equal(await wrongPassword(g.url, '203.0.113.6'), 401);
+    } finally { g.stop(); }
+  });
+
+  test('TRUST_PROXY=true is refused: it would believe anyone', async () => {
+    await assert.rejects(start({ TRUST_PROXY: 'true' }), /TRUST_PROXY/);
+  });
+});
+
 describe('installing as an app', () => {
   const get = (p, headers = {}) => new Promise((resolve, reject) => http.get(base + p, { headers }, res => {
     const parts = []; res.on('data', d => parts.push(d)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }));

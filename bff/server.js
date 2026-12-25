@@ -34,7 +34,12 @@ if (env.NODE_ENV === 'production' && !env.INTERNAL_KEY) throw new Error('INTERNA
 const COOKIE = 'ch_session';
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 'loopback');
+// Whose X-Forwarded-For to believe, so the limits see each visitor's address and not the proxy's.
+// Behind a hosting platform: TRUST_PROXY=1 (one proxy in front). Behind Caddy or nginx on a private network: uniquelocal.
+// Set it only when visitors can't reach this server directly, or they could pretend to be anyone.
+const trust = (env.TRUST_PROXY || 'loopback').trim();
+if (/^(true|false|0)$/i.test(trust)) throw new Error('TRUST_PROXY: use the number of proxies in front (usually 1), or their addresses');
+app.set('trust proxy', /^\d+$/.test(trust) ? Number(trust) : trust);
 
 // ---------- Security headers ----------
 app.use((req, res, next) => {

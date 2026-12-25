@@ -112,6 +112,19 @@ const S = {
   backToMenu: { en: 'Back to the menu', te: 'మెనూకి తిరిగి వెళ్ళండి', ta: 'மெனுவுக்குத் திரும்பு', hi: 'मेन्यू पर वापस जाएँ', kn: 'ಮೆನುಗೆ ಹಿಂತಿರುಗಿ' },
   inclTax: { en: 'incl. taxes', te: 'పన్నులతో సహా', ta: 'வரிகள் உட்பட', hi: 'टैक्स सहित', kn: 'ತೆರಿಗೆ ಸೇರಿ' },
   inclTaxCharges: { en: 'incl. taxes & charges', te: 'పన్నులు, ఛార్జీలతో సహా', ta: 'வரி, கட்டணங்கள் உட்பட', hi: 'टैक्स और शुल्क सहित', kn: 'ತೆರಿಗೆ, ಶುಲ್ಕ ಸೇರಿ' },
+  install: { en: 'Add to your phone', te: 'మీ ఫోన్‌కు జోడించండి', ta: 'உங்கள் ஃபோனில் சேர்க்கவும்', hi: 'अपने फ़ोन में जोड़ें', kn: 'ನಿಮ್ಮ ಫೋನ್‌ಗೆ ಸೇರಿಸಿ' },
+  installShare: {
+    en: 'Add this menu to your Home Screen', te: 'ఈ మెనూను మీ హోమ్ స్క్రీన్‌కు జోడించండి', ta: 'இந்த மெனுவை முகப்புத் திரையில் சேர்க்கவும்',
+    hi: 'इस मेन्यू को होम स्क्रीन पर जोड़ें', kn: 'ಈ ಮೆನುವನ್ನು ಹೋಮ್ ಸ್ಕ್ರೀನ್‌ಗೆ ಸೇರಿಸಿ',
+  },
+  installStep1: {
+    en: 'Tap the Share button in your browser.', te: 'మీ బ్రౌజర్‌లో Share బటన్‌ను నొక్కండి.', ta: 'உங்கள் பிரவுசரில் Share பட்டனைத் தட்டவும்.',
+    hi: 'अपने ब्राउज़र में Share बटन दबाएँ।', kn: 'ನಿಮ್ಮ ಬ್ರೌಸರ್‌ನಲ್ಲಿ Share ಬಟನ್ ಒತ್ತಿ.',
+  },
+  installStep2: {
+    en: 'Choose “Add to Home Screen”, then “Add”.', te: '“Add to Home Screen” ఎంచుకుని, “Add” నొక్కండి.', ta: '“Add to Home Screen” தேர்ந்தெடுத்து, “Add” தட்டவும்.',
+    hi: '“Add to Home Screen” चुनें, फिर “Add” दबाएँ।', kn: '“Add to Home Screen” ಆಯ್ಕೆ ಮಾಡಿ, ನಂತರ “Add” ಒತ್ತಿ.',
+  },
   staffSignIn: { en: 'Staff sign in', te: 'సిబ్బంది సైన్ ఇన్', ta: 'பணியாளர் உள்நுழைவு', hi: 'स्टाफ़ साइन इन', kn: 'ಸಿಬ್ಬಂದಿ ಸೈನ್ ಇನ್' },
   viewOrder: { en: 'View order · {amount}', te: 'ఆర్డర్ చూడండి · {amount}', ta: 'ஆர்டரைப் பாருங்கள் · {amount}', hi: 'ऑर्डर देखें · {amount}', kn: 'ಆರ್ಡರ್ ನೋಡಿ · {amount}' },
   placedTitle: { en: 'Order #{n} placed', te: 'ఆర్డర్ #{n} నమోదైంది', ta: 'ஆர்டர் #{n} பதிவானது', hi: 'ऑर्डर #{n} हो गया', kn: 'ಆರ್ಡರ್ #{n} ದಾಖಲಾಗಿದೆ' },

@@ -8,6 +8,7 @@ import { billLabels, errorText, optionLabels, translator } from '../i18n.js';
 import { cartKey, OptionPicker, orderLine, resolveLine } from '../options.jsx';
 import { BillRows, cartBill } from '../bill.jsx';
 import StoreMenu, { CartLines } from '../components/StoreMenu.jsx';
+import { InstallButton } from '../components/InstallApp.jsx';
 import { LangSelect, OrderPanel, OrderStatus, StoreHero, StoreProblem, StoreSkeleton } from '../components/StoreParts.jsx';
 
 const METHOD_KEY = { upi: 'methodUpi', card: 'methodCard', cash: 'methodCash' };
@@ -225,6 +226,7 @@ export default function Customer({ slug: siteSlug }) {
       </div>
       <p className="store-foot small muted">
         {!c.whiteLabel && <span>Powered by CourtHub</span>}
+        <InstallButton t={t} className="sm" />
         <a href="/login">{t('staffSignIn')}</a>
       </p>
 

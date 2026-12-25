@@ -14,6 +14,7 @@ public class ProductionChecks {
   static final String DEV_INTERNAL_KEY = "dev-internal-key-change-me", DEV_JWT_SECRET = "dev-only-insecure-jwt-secret-change-me-please";
 
   public ProductionChecks(AppProperties props) {
+    props.unfinished().forEach(m -> org.slf4j.LoggerFactory.getLogger(ProductionChecks.class).warn("Not set up yet: {}", m));
     List<String> problems = problems(props);
     if (!problems.isEmpty()) {
       throw new IllegalStateException("PUBLIC_URL (" + props.publicUrl() + ") is a public address, but this server still has development settings:\n  - "

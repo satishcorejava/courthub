@@ -127,7 +127,7 @@ public class PlatformSetup implements ApplicationRunner {
     owners.sendInvite(id, "CourtHub setup");
     log.info("First platform owner {} created; a link to choose their password has been emailed", adminEmail);
     if ("none".equals(emailProvider)) {
-      log.warn("Email is off (EMAIL_PROVIDER=none), so that link cannot be delivered. Run the server once with --break-glass={} instead.", adminEmail);
+      log.warn("Email is off, so that link cannot be delivered. Run the server once with --break-glass={} instead.", adminEmail);
     }
   }
 

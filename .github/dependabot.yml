@@ -16,3 +16,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+  # The base images in the Dockerfiles.
+  - package-ecosystem: docker
+    directories: [/backend, /bff]
+    schedule: { interval: weekly }

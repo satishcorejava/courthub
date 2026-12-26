@@ -138,6 +138,19 @@ Phonetic typing in the menu Translate window runs in the browser (`frontend/src/
 Email, SMS/WhatsApp and plan billing are each off until their keys are set: the backend starts without them and logs
 "Not set up yet" with what is missing. Customers are only offered alerts that can really be sent.
 
+## Library security
+
+The "Library security" check (`.github/workflows/security.yml`) runs on every change and, on `main`, every morning. It
+fails when a library in use has a known high or critical security hole. To run it here:
+
+```
+cd backend && ./mvnw -q dependency:list -DoutputFile=target/libs.txt && cd ..
+node .github/scripts/check-libraries.mjs backend/target/libs.txt bff/package-lock.json frontend/package-lock.json
+```
+
+Holes with no fix that do not affect CourtHub are listed in the script with the reason and a date; after it the check fails
+again. Dependabot opens the update pull requests.
+
 ### Docker images
 
 | Service | Build | Public? |
